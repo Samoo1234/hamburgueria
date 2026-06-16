@@ -12,10 +12,12 @@ import {
   Person as PersonIcon,
   ArrowBack as ArrowBackIcon,
   Check as CheckIcon,
-  Cancel as CancelIcon
+  Cancel as CancelIcon,
+  Print as PrintIcon
 } from '@mui/icons-material';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import { imprimirCupomCozinha, imprimirContaPedido } from '../utils/printReceipt';
 
 function DetalhePedido() {
   const [pedido, setPedido] = useState(null);
@@ -319,6 +321,31 @@ function DetalhePedido() {
                   Cancelar Pedido
                 </Button>
               )}
+            </Box>
+            
+            <Divider sx={{ my: 2 }} />
+            <Typography variant="subtitle2" color="text.secondary" gutterBottom>
+              Impressão (80mm)
+            </Typography>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+              <Button
+                variant="outlined"
+                color="primary"
+                fullWidth
+                startIcon={<PrintIcon />}
+                onClick={() => imprimirCupomCozinha(pedido)}
+              >
+                Imprimir Cozinha
+              </Button>
+              <Button
+                variant="outlined"
+                color="secondary"
+                fullWidth
+                startIcon={<PrintIcon />}
+                onClick={() => imprimirContaPedido(pedido)}
+              >
+                Imprimir Conta
+              </Button>
             </Box>
           </Paper>
         </Grid>

@@ -16,10 +16,12 @@ import {
   Payment as PaymentIcon,
   CheckCircle as CheckCircleIcon,
   Receipt as ReceiptIcon,
-  Delete as DeleteIcon
+  Delete as DeleteIcon,
+  Print as PrintIcon
 } from '@mui/icons-material';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
+import { imprimirCupomCozinha, imprimirContaMesa } from '../utils/printReceipt';
 
 function DetalheMesa() {
   const [mesa, setMesa] = useState(null);
@@ -177,6 +179,13 @@ function DetalheMesa() {
       };
 
       const response = await api.post(`/api/pedidos/mesa/${id}/fechar-conta`, payload);
+
+      // Imprimir o cupom da conta fechada automaticamente!
+      try {
+        imprimirContaMesa(mesa, pedidos, pagamentosAdicionados);
+      } catch (printErr) {
+        console.error('Erro ao imprimir cupom final:', printErr);
+      }
 
       setFecharContaDialogOpen(false);
       const formasTexto = response.data.pagamentos.map(p => `${p.formaPagamento}: R$ ${p.valor.toFixed(2)}`).join(', ');
@@ -395,16 +404,28 @@ function DetalheMesa() {
               )}
 
               {podeFechaConta() && (
-                <Button
-                  variant="contained"
-                  color="success"
-                  fullWidth
-                  sx={{ mt: 2 }}
-                  startIcon={<ReceiptIcon />}
-                  onClick={handleAbrirFecharConta}
-                >
-                  Fechar Conta
-                </Button>
+                <>
+                  <Button
+                    variant="contained"
+                    color="success"
+                    fullWidth
+                    sx={{ mt: 2 }}
+                    startIcon={<ReceiptIcon />}
+                    onClick={handleAbrirFecharConta}
+                  >
+                    Fechar Conta
+                  </Button>
+                  <Button
+                    variant="outlined"
+                    color="primary"
+                    fullWidth
+                    sx={{ mt: 2 }}
+                    startIcon={<PrintIcon />}
+                    onClick={() => imprimirContaMesa(mesa, pedidos)}
+                  >
+                    Imprimir Pré-Conta (80mm)
+                  </Button>
+                </>
               )}
             </Box>
           </Paper>
@@ -475,6 +496,15 @@ function DetalheMesa() {
                           onClick={() => navigate(`/pedidos/${pedido.id}`)}
                         >
                           Ver Detalhes
+                        </Button>
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          color="primary"
+                          startIcon={<PrintIcon />}
+                          onClick={() => imprimirCupomCozinha(pedido)}
+                        >
+                          Cozinha
                         </Button>
                         {pedido.status === 'pronto' && (
                           <Button

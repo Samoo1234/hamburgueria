@@ -2,22 +2,42 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
     Box, Typography, Paper, Grid, Card, CardContent, Chip, Button,
     CircularProgress, Alert, Divider, List, ListItem, ListItemText,
-    IconButton, Badge
+    IconButton, Badge, Switch, FormControlLabel
 } from '@mui/material';
 import {
     PlayArrow as PlayArrowIcon,
     CheckCircle as CheckCircleIcon,
     Refresh as RefreshIcon,
     Restaurant as RestaurantIcon,
-    AccessTime as AccessTimeIcon
+    AccessTime as AccessTimeIcon,
+    Print as PrintIcon
 } from '@mui/icons-material';
 import api from '../services/api';
+import { imprimirCupomCozinha } from '../utils/printReceipt';
 
 function Cozinha() {
     const [pedidos, setPedidos] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [ultimaAtualizacao, setUltimaAtualizacao] = useState(new Date());
+    
+    // Estados para controle de impressão automática
+    const [autoPrint, setAutoPrint] = useState(() => {
+        return localStorage.getItem('cozinha_auto_print') === 'true';
+    });
+    const [, setImpressos] = useState(() => {
+        try {
+            return JSON.parse(localStorage.getItem('cozinha_pedidos_impressos') || '[]');
+        } catch (e) {
+            return [];
+        }
+    });
+
+    const handleToggleAutoPrint = () => {
+        const value = !autoPrint;
+        setAutoPrint(value);
+        localStorage.setItem('cozinha_auto_print', String(value));
+    };
 
     const fetchPedidos = useCallback(async () => {
         try {
@@ -45,6 +65,37 @@ function Cozinha() {
 
         return () => clearInterval(interval);
     }, [fetchPedidos]);
+
+    // Efeito para tratar a impressão automática de novos pedidos
+    useEffect(() => {
+        if (!autoPrint || pedidos.length === 0) return;
+
+        setImpressos(prevImpressos => {
+            // Apenas pedidos pendentes que não tenham sido impressos nesta sessão/histórico
+            const pendentesNaoImpressos = pedidos.filter(p => 
+                p.status === 'pendente' && !prevImpressos.includes(p.id)
+            );
+
+            if (pendentesNaoImpressos.length > 0) {
+                const novosIds = [...prevImpressos];
+                
+                pendentesNaoImpressos.forEach(pedido => {
+                    if (!novosIds.includes(pedido.id)) {
+                        try {
+                            imprimirCupomCozinha(pedido);
+                            novosIds.push(pedido.id);
+                        } catch (err) {
+                            console.error('Erro ao imprimir automaticamente:', err);
+                        }
+                    }
+                });
+                
+                localStorage.setItem('cozinha_pedidos_impressos', JSON.stringify(novosIds));
+                return novosIds;
+            }
+            return prevImpressos;
+        });
+    }, [pedidos, autoPrint]);
 
     const handleStatusChange = async (pedidoId, novoStatus) => {
         try {
@@ -102,12 +153,22 @@ function Cozinha() {
                     <Typography variant="h6" sx={{ fontWeight: 'bold' }}>
                         {pedido.mesa ? `Mesa ${pedido.mesa.numero}` : 'Delivery'}
                     </Typography>
-                    <Chip
-                        icon={<AccessTimeIcon />}
-                        label={calcularTempoEspera(pedido.created_at)}
-                        color={getTempoColor(pedido.created_at)}
-                        size="small"
-                    />
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <IconButton
+                            size="small"
+                            onClick={() => imprimirCupomCozinha(pedido)}
+                            title="Imprimir Cupom Cozinha (80mm)"
+                            sx={{ color: 'text.secondary', p: 0.5 }}
+                        >
+                            <PrintIcon fontSize="small" />
+                        </IconButton>
+                        <Chip
+                            icon={<AccessTimeIcon />}
+                            label={calcularTempoEspera(pedido.created_at)}
+                            color={getTempoColor(pedido.created_at)}
+                            size="small"
+                        />
+                    </Box>
                 </Box>
 
                 <Typography variant="caption" color="text.secondary" display="block" gutterBottom>
@@ -165,7 +226,17 @@ function Cozinha() {
                     <RestaurantIcon sx={{ fontSize: 40, color: 'primary.main' }} />
                     <Typography variant="h4">Painel da Cozinha</Typography>
                 </Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                    <FormControlLabel
+                        control={
+                            <Switch
+                                checked={autoPrint}
+                                onChange={handleToggleAutoPrint}
+                                color="primary"
+                            />
+                        }
+                        label="Impressão Automática"
+                    />
                     <Typography variant="caption" color="text.secondary">
                         Última atualização: {ultimaAtualizacao.toLocaleTimeString('pt-BR')}
                     </Typography>
