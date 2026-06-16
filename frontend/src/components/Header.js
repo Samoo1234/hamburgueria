@@ -14,7 +14,8 @@ import {
   Menu as MenuIcon,
   ExitToApp as ExitToAppIcon,
   AccountBalance as AccountBalanceIcon,
-  SoupKitchen as SoupKitchenIcon
+  SoupKitchen as SoupKitchenIcon,
+  MenuBook as MenuBookIcon
 } from '@mui/icons-material';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -99,6 +100,10 @@ function Header() {
             <RestaurantIcon sx={{ mr: 1 }} /> Produtos
           </MenuItem>
 
+          <MenuItem onClick={() => { navigate('/cardapio'); handleMenuClose(); }}>
+            <MenuBookIcon sx={{ mr: 1 }} /> Cardápio
+          </MenuItem>
+
           {isAdminOrGerente && (
             <MenuItem onClick={() => { navigate('/relatorios'); handleMenuClose(); }}>
               <AssessmentIcon sx={{ mr: 1 }} /> Relatórios
@@ -166,6 +171,15 @@ function Header() {
             startIcon={<RestaurantIcon />}
           >
             Produtos
+          </Button>
+
+          <Button
+            color="inherit"
+            component={RouterLink}
+            to="/cardapio"
+            startIcon={<MenuBookIcon />}
+          >
+            Cardápio
           </Button>
 
           {isAdminOrGerente && (

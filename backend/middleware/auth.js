@@ -26,15 +26,20 @@ const auth = (rolesPermitidos = []) => {
       const usuario = await usuariosService.obterPorId(resultado.usuario.id);
       
       if (!usuario) {
+        console.warn(`[AUTH] Usuário não encontrado no BD para o ID: ${resultado.usuario.id}`);
         return res.status(401).json({ mensagem: 'Usuário não encontrado.' });
       }
       
       if (!usuario.ativo) {
+        console.warn(`[AUTH] Usuário inativo: ${usuario.email}`);
         return res.status(403).json({ mensagem: 'Usuário desativado. Contate o administrador.' });
       }
       
+      console.log(`[AUTH] Requisitando: ${req.method} ${req.baseUrl || req.path} - Usuário: ${usuario.email} (${usuario.role})`);
+
       // Verificar permissões de role
       if (rolesPermitidos.length > 0 && !rolesPermitidos.includes(usuario.role)) {
+        console.warn(`[AUTH] Acesso negado para ${usuario.email}: role atual é '${usuario.role}', mas requer um dos seguintes: ${rolesPermitidos.join(', ')}`);
         return res.status(403).json({ 
           mensagem: 'Acesso negado. Permissão insuficiente.',
           roleAtual: usuario.role,

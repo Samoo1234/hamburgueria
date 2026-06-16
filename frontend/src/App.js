@@ -15,6 +15,7 @@ import Relatorios from './pages/Relatorios';
 import Usuarios from './pages/Usuarios';
 import Financeiro from './pages/Financeiro';
 import Cozinha from './pages/Cozinha';
+import Cardapio from './pages/Cardapio';
 
 // Componentes
 import Header from './components/Header';
@@ -93,6 +94,8 @@ function App() {
               <Cozinha />
             </ProtectedRoute>
           } />
+
+          <Route path="/cardapio" element={<Cardapio />} />
         </Routes>
       </Container>
     </Box>

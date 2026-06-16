@@ -4,7 +4,8 @@ import {
   Box, Typography, Paper, Button, Grid, Chip, Divider,
   List, ListItem, ListItemText, CircularProgress, Alert,
   Dialog, DialogTitle, DialogContent, DialogActions,
-  FormControl, InputLabel, Select, MenuItem, Snackbar
+  FormControl, InputLabel, Select, MenuItem, Snackbar,
+  TextField, IconButton
 } from '@mui/material';
 import {
   RestaurantMenu as RestaurantMenuIcon,
@@ -14,7 +15,8 @@ import {
   ArrowBack as ArrowBackIcon,
   Payment as PaymentIcon,
   CheckCircle as CheckCircleIcon,
-  Receipt as ReceiptIcon
+  Receipt as ReceiptIcon,
+  Delete as DeleteIcon
 } from '@mui/icons-material';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -32,10 +34,15 @@ function DetalheMesa() {
   const [formaPagamentoSelecionada, setFormaPagamentoSelecionada] = useState('');
   const [fechandoConta, setFechandoConta] = useState(false);
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
+  const [pagamentosAdicionados, setPagamentosAdicionados] = useState([]);
+  const [valorPagamentoAtual, setValorPagamentoAtual] = useState('');
 
   const { id } = useParams();
   const { currentUser } = useAuth();
   const navigate = useNavigate();
+
+  const userRole = currentUser?.cargo || currentUser?.role;
+  const isCaixaOrAdminOrGerente = ['caixa', 'admin', 'gerente'].includes(userRole);
 
   useEffect(() => {
     fetchMesaEPedidos();
@@ -96,28 +103,89 @@ function DetalheMesa() {
   // Handlers de fechamento de conta
   const handleAbrirFecharConta = () => {
     setFecharContaDialogOpen(true);
+    setPagamentosAdicionados([]);
+    setValorPagamentoAtual('');
+    setFormaPagamentoSelecionada('');
+  };
+
+  const valorTotalConta = calcularValorTotal();
+  const valorPagoAcumulado = pagamentosAdicionados.reduce((soma, p) => soma + p.valor, 0);
+  const valorRestanteAPagar = Math.max(0, valorTotalConta - valorPagoAcumulado);
+
+  // Preencher valor automaticamente quando selecionar a forma de pagamento
+  useEffect(() => {
+    if (formaPagamentoSelecionada && !valorPagamentoAtual) {
+      setValorPagamentoAtual(valorRestanteAPagar.toFixed(2));
+    }
+  }, [formaPagamentoSelecionada]);
+
+  const handleAdicionarPagamentoParcial = () => {
+    if (!formaPagamentoSelecionada) {
+      setError('Selecione uma forma de pagamento');
+      return;
+    }
+    const valor = parseFloat(valorPagamentoAtual);
+    if (isNaN(valor) || valor <= 0) {
+      setError('Informe um valor válido e maior que zero');
+      return;
+    }
+    
+    // Validar se o valor adicionado excede o restante
+    if (valor > valorRestanteAPagar + 0.01) {
+      setError(`O valor (R$ ${valor.toFixed(2)}) não pode ser maior que o valor restante a pagar (R$ ${valorRestanteAPagar.toFixed(2)})`);
+      return;
+    }
+
+    const formaObj = formasPagamento.find(f => f.id === formaPagamentoSelecionada);
+    
+    const novoPagamento = {
+      id: Date.now(),
+      forma_pagamento_id: formaPagamentoSelecionada,
+      nomeFormaPagamento: formaObj.nome,
+      valor: valor
+    };
+
+    setPagamentosAdicionados([...pagamentosAdicionados, novoPagamento]);
+    setFormaPagamentoSelecionada('');
+    setValorPagamentoAtual('');
+    setError('');
+  };
+
+  const handleRemoverPagamentoParcial = (idLocal) => {
+    setPagamentosAdicionados(pagamentosAdicionados.filter(p => p.id !== idLocal));
+    setError('');
   };
 
   const handleFecharConta = async () => {
-    if (!formaPagamentoSelecionada) {
-      setError('Selecione uma forma de pagamento');
+    if (pagamentosAdicionados.length === 0) {
+      setError('Adicione pelo menos uma forma de pagamento');
+      return;
+    }
+
+    if (Math.abs(valorRestanteAPagar) > 0.02) {
+      setError(`Ainda resta R$ ${valorRestanteAPagar.toFixed(2)} a alocar`);
       return;
     }
 
     try {
       setFechandoConta(true);
-      const response = await api.post(`/api/pedidos/mesa/${id}/fechar-conta`, {
-        forma_pagamento_id: formaPagamentoSelecionada
-      });
+      const payload = {
+        pagamentos: pagamentosAdicionados.map(p => ({
+          forma_pagamento_id: p.forma_pagamento_id,
+          valor: p.valor
+        }))
+      };
+
+      const response = await api.post(`/api/pedidos/mesa/${id}/fechar-conta`, payload);
 
       setFecharContaDialogOpen(false);
+      const formasTexto = response.data.pagamentos.map(p => `${p.formaPagamento}: R$ ${p.valor.toFixed(2)}`).join(', ');
       setSnackbar({
         open: true,
-        message: `Conta fechada! Total: R$ ${response.data.valorTotal?.toFixed(2)} - ${response.data.formaPagamento}`,
+        message: `Conta fechada! Total: R$ ${response.data.valorTotal?.toFixed(2)} [${formasTexto}]`,
         severity: 'success'
       });
 
-      // Redirecionar após 2 segundos
       setTimeout(() => {
         navigate('/mesas');
       }, 2000);
@@ -145,7 +213,7 @@ function DetalheMesa() {
   // Mostra o botão se há pedidos não-cancelados (incluindo entregues que ainda não foram pagos)
   const podeFechaConta = () => {
     const pedidosNaoCancelados = pedidos.filter(p => p.status !== 'cancelado');
-    return pedidosNaoCancelados.length > 0 && mesa?.status !== 'livre';
+    return pedidosNaoCancelados.length > 0 && mesa?.status !== 'livre' && isCaixaOrAdminOrGerente;
   };
 
   const temPedidosPendentes = () => {
@@ -215,11 +283,11 @@ function DetalheMesa() {
     return `${diffHrs}h ${mins}min`;
   };
 
-  const calcularValorTotal = () => {
+  function calcularValorTotal() {
     return pedidos
       .filter(p => p.status !== 'cancelado')
       .reduce((total, pedido) => total + parseFloat(pedido.valor_total), 0);
-  };
+  }
 
   if (loading && !mesa) {
     return (
@@ -310,12 +378,11 @@ function DetalheMesa() {
                 fullWidth
                 startIcon={<RestaurantMenuIcon />}
                 onClick={() => navigate(`/mesas/${id}/pedido`)}
-                disabled={mesa.status === 'livre'}
               >
                 Novo Pedido
               </Button>
 
-              {mesa.status !== 'livre' && (
+              {mesa.status !== 'livre' && isCaixaOrAdminOrGerente && (
                 <Button
                   variant="outlined"
                   color="error"
@@ -483,14 +550,40 @@ function DetalheMesa() {
               Resumo da Conta
             </Typography>
 
-            <Box sx={{ bgcolor: 'grey.100', p: 2, borderRadius: 1, mb: 3 }}>
-              <Typography variant="body2" color="text.secondary">
-                Pedidos ativos: {pedidos.filter(p => !['cancelado', 'entregue'].includes(p.status)).length}
-              </Typography>
-              <Typography variant="h5" color="primary" sx={{ mt: 1 }}>
-                Total: R$ {calcularValorTotal().toFixed(2)}
-              </Typography>
-            </Box>
+            <Grid container spacing={2} sx={{ mb: 3 }}>
+              <Grid item xs={4}>
+                <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center', bgcolor: 'grey.50' }}>
+                  <Typography variant="caption" color="text.secondary">TOTAL</Typography>
+                  <Typography variant="subtitle1" color="primary.main" fontWeight="bold">
+                    R$ {valorTotalConta.toFixed(2)}
+                  </Typography>
+                </Paper>
+              </Grid>
+              <Grid item xs={4}>
+                <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center', bgcolor: 'success.50' }}>
+                  <Typography variant="caption" color="success.dark">PAGO</Typography>
+                  <Typography variant="subtitle1" color="success.main" fontWeight="bold">
+                    R$ {valorPagoAcumulado.toFixed(2)}
+                  </Typography>
+                </Paper>
+              </Grid>
+              <Grid item xs={4}>
+                <Paper 
+                  variant="outlined" 
+                  sx={{ 
+                    p: 1.5, 
+                    textAlign: 'center', 
+                    bgcolor: valorRestanteAPagar > 0.01 ? 'error.50' : 'grey.100',
+                    borderColor: valorRestanteAPagar > 0.01 ? 'error.light' : 'grey.300'
+                  }}
+                >
+                  <Typography variant="caption" color={valorRestanteAPagar > 0.01 ? 'error.dark' : 'text.secondary'}>RESTANTE</Typography>
+                  <Typography variant="subtitle1" color={valorRestanteAPagar > 0.01 ? 'error.main' : 'text.primary'} fontWeight="bold">
+                    R$ {valorRestanteAPagar.toFixed(2)}
+                  </Typography>
+                </Paper>
+              </Grid>
+            </Grid>
 
             {temPedidosPendentes() && (
               <Alert severity="warning" sx={{ mb: 2 }}>
@@ -498,27 +591,82 @@ function DetalheMesa() {
               </Alert>
             )}
 
-            <FormControl fullWidth sx={{ mt: 2 }}>
-              <InputLabel id="forma-pagamento-label">Forma de Pagamento</InputLabel>
-              <Select
-                labelId="forma-pagamento-label"
-                value={formaPagamentoSelecionada}
-                label="Forma de Pagamento"
-                onChange={(e) => setFormaPagamentoSelecionada(e.target.value)}
-              >
-                {formasPagamento.map((forma) => (
-                  <MenuItem key={forma.id} value={forma.id}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <PaymentIcon fontSize="small" />
-                      {forma.nome}
-                      {forma.taxa_percentual > 0 && (
-                        <Chip label={`${forma.taxa_percentual}%`} size="small" color="warning" />
-                      )}
-                    </Box>
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+            {valorRestanteAPagar > 0.01 && (
+              <Paper variant="outlined" sx={{ p: 2, mb: 3, bgcolor: '#fbfbfb' }}>
+                <Typography variant="subtitle2" gutterBottom>Adicionar Pagamento</Typography>
+                <Grid container spacing={2} alignItems="center">
+                  <Grid item xs={6}>
+                    <FormControl fullWidth size="small">
+                      <InputLabel id="forma-pagamento-label">Forma</InputLabel>
+                      <Select
+                        labelId="forma-pagamento-label"
+                        value={formaPagamentoSelecionada}
+                        label="Forma"
+                        onChange={(e) => setFormaPagamentoSelecionada(e.target.value)}
+                      >
+                        {formasPagamento.map((forma) => (
+                          <MenuItem key={forma.id} value={forma.id}>
+                            {forma.nome}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                  <Grid item xs={4}>
+                    <TextField
+                      label="Valor"
+                      type="number"
+                      size="small"
+                      value={valorPagamentoAtual}
+                      onChange={(e) => setValorPagamentoAtual(e.target.value)}
+                      inputProps={{ step: "0.01", min: "0" }}
+                      fullWidth
+                    />
+                  </Grid>
+                  <Grid item xs={2}>
+                    <Button
+                      variant="contained"
+                      color="primary"
+                      onClick={handleAdicionarPagamentoParcial}
+                      fullWidth
+                      sx={{ minWidth: 0, height: '40px' }}
+                    >
+                      ADD
+                    </Button>
+                  </Grid>
+                </Grid>
+              </Paper>
+            )}
+
+            {pagamentosAdicionados.length > 0 && (
+              <Box sx={{ mb: 2 }}>
+                <Typography variant="subtitle2" gutterBottom>Pagamentos Efetuados</Typography>
+                <List dense sx={{ border: '1px solid #e0e0e0', borderRadius: 1, p: 0 }}>
+                  {pagamentosAdicionados.map((p) => (
+                    <ListItem
+                      key={p.id}
+                      secondaryAction={
+                        <IconButton 
+                          edge="end" 
+                          aria-label="delete" 
+                          color="error" 
+                          onClick={() => handleRemoverPagamentoParcial(p.id)}
+                          size="small"
+                        >
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      }
+                      sx={{ borderBottom: '1px solid #f0f0f0', '&:last-child': { borderBottom: 'none' } }}
+                    >
+                      <ListItemText
+                        primary={p.nomeFormaPagamento}
+                        secondary={`R$ ${p.valor.toFixed(2)}`}
+                      />
+                    </ListItem>
+                  ))}
+                </List>
+              </Box>
+            )}
           </Box>
         </DialogContent>
         <DialogActions sx={{ p: 2 }}>
@@ -529,7 +677,7 @@ function DetalheMesa() {
             onClick={handleFecharConta}
             variant="contained"
             color="success"
-            disabled={fechandoConta || !formaPagamentoSelecionada}
+            disabled={fechandoConta || valorRestanteAPagar > 0.01 || pagamentosAdicionados.length === 0}
             startIcon={fechandoConta ? <CircularProgress size={20} /> : <CheckCircleIcon />}
           >
             {fechandoConta ? 'Processando...' : 'Confirmar Pagamento'}

@@ -232,18 +232,6 @@ function DetalheMesa() {
               >
                 Novo Pedido
               </Button>
-
-              {mesa.status !== 'livre' && (
-                <Button
-                  variant="outlined"
-                  color="error"
-                  fullWidth
-                  sx={{ mt: 2 }}
-                  onClick={handleLiberarMesa}
-                >
-                  Liberar Mesa
-                </Button>
-              )}
             </Box>
           </Paper>
         </Grid>

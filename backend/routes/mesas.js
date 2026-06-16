@@ -78,11 +78,16 @@ router.put('/:id', auth(['admin', 'gerente']), async (req, res) => {
 });
 
 // Atualizar status da mesa
-router.patch('/:id/status', auth(['admin', 'gerente', 'garcom']), async (req, res) => {
+router.patch('/:id/status', auth(['admin', 'gerente', 'garcom', 'caixa']), async (req, res) => {
   try {
     const { status, garcomId } = req.body;
     if (!status) {
       return res.status(400).json({ mensagem: 'Status é obrigatório' });
+    }
+    
+    // Apenas caixa, admin ou gerente podem liberar mesas (status 'livre')
+    if (status === 'livre' && !['caixa', 'admin', 'gerente'].includes(req.usuario.role)) {
+      return res.status(403).json({ mensagem: 'Acesso negado. Apenas caixa, admin ou gerente podem liberar mesas.' });
     }
     
     const mesa = await mesasService.atualizarStatus(req.params.id, status, garcomId);

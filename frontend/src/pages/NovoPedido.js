@@ -4,14 +4,16 @@ import {
   Box, Typography, Paper, Button, Grid, TextField, Divider,
   List, ListItem, ListItemText, IconButton, CircularProgress,
   Alert, Tabs, Tab, Card, CardContent, CardMedia, CardActions,
-  Dialog, DialogTitle, DialogContent, DialogActions, InputAdornment
+  Dialog, DialogTitle, DialogContent, DialogActions, InputAdornment, Chip
 } from '@mui/material';
 import {
   Add as AddIcon,
   Remove as RemoveIcon,
   Delete as DeleteIcon,
   ArrowBack as ArrowBackIcon,
-  Save as SaveIcon
+  Save as SaveIcon,
+  Search as SearchIcon,
+  RestaurantMenu as RestaurantMenuIcon
 } from '@mui/icons-material';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -29,6 +31,7 @@ function NovoPedido() {
   const [currentItem, setCurrentItem] = useState(null);
   const [itemObservacoes, setItemObservacoes] = useState('');
   const [itemQuantidade, setItemQuantidade] = useState(1);
+  const [busca, setBusca] = useState('');
   
   const { id } = useParams();
   const { currentUser } = useAuth();
@@ -116,13 +119,13 @@ function NovoPedido() {
     
     try {
       const pedidoData = {
-        mesa_id: id,
-        garcom_id: currentUser.id,
+        tipo: 'presencial',
+        mesa: id,
         itens: itensPedido.map(item => ({
-          produto_id: item.produto_id,
+          produto: item.produto_id,
           quantidade: item.quantidade,
-          preco_unitario: item.preco_unitario,
-          observacoes: item.observacoes
+          observacoes: item.observacoes,
+          adicionais: []
         })),
         observacoes
       };
@@ -218,36 +221,113 @@ function NovoPedido() {
               ))}
             </Tabs>
             
+            <Box sx={{ mb: 3 }}>
+              <TextField
+                fullWidth
+                variant="outlined"
+                placeholder="Buscar produtos por nome ou ingrediente..."
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                size="small"
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon />
+                    </InputAdornment>
+                  ),
+                }}
+              />
+            </Box>
+            
             <Grid container spacing={2}>
               {produtos
-                .filter(produto => tabValue === 0 || produto.categoria === categorias[tabValue - 1])
+                .filter(produto => {
+                  const atendeCategoria = tabValue === 0 || produto.categoria === categorias[tabValue - 1];
+                  const termo = busca.toLowerCase();
+                  const atendeBusca = termo === '' || 
+                    produto.nome.toLowerCase().includes(termo) || 
+                    produto.descricao.toLowerCase().includes(termo) ||
+                    (produto.ingredientes && produto.ingredientes.some(ing => ing.toLowerCase().includes(termo)));
+                  return atendeCategoria && atendeBusca;
+                })
                 .map((produto) => (
                   <Grid item xs={12} sm={6} md={4} key={produto.id}>
-                    <Card>
-                      {produto.imagem && (
-                        <CardMedia
-                          component="img"
-                          height="140"
-                          image={produto.imagem}
-                          alt={produto.nome}
+                    <Card 
+                      sx={{ 
+                        height: '100%', 
+                        display: 'flex', 
+                        flexDirection: 'column',
+                        transition: 'transform 0.3s, box-shadow 0.3s',
+                        '&:hover': {
+                          transform: 'translateY(-4px)',
+                          boxShadow: 4
+                        },
+                        position: 'relative'
+                      }}
+                    >
+                      {produto.destaque && (
+                        <Chip
+                          label="Destaque"
+                          color="warning"
+                          size="small"
+                          sx={{
+                            position: 'absolute',
+                            top: 10,
+                            right: 10,
+                            zIndex: 1,
+                            fontWeight: 'bold',
+                            boxShadow: 1
+                          }}
                         />
                       )}
                       
-                      <CardContent>
-                        <Typography variant="h6" component="div">
+                      {produto.imagem ? (
+                        <Box sx={{ overflow: 'hidden', height: 140 }}>
+                          <CardMedia
+                            component="img"
+                            height="140"
+                            image={produto.imagem}
+                            alt={produto.nome}
+                            sx={{
+                              transition: 'transform 0.5s',
+                              '&:hover': {
+                                transform: 'scale(1.1)'
+                              }
+                            }}
+                          />
+                        </Box>
+                      ) : (
+                        <Box sx={{ height: 140, bgcolor: 'grey.200', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <RestaurantMenuIcon sx={{ fontSize: 40, color: 'grey.400' }} />
+                        </Box>
+                      )}
+                      
+                      <CardContent sx={{ flexGrow: 1 }}>
+                        <Typography variant="h6" component="div" gutterBottom sx={{ fontWeight: 'bold' }}>
                           {produto.nome}
                         </Typography>
                         
-                        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                        <Typography variant="body2" color="text.secondary" sx={{ mb: 2, height: '40px', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
                           {produto.descricao}
                         </Typography>
                         
-                        <Typography variant="h6" color="primary">
+                        {produto.ingredientes && produto.ingredientes.length > 0 && (
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mb: 2 }}>
+                            {produto.ingredientes.slice(0, 3).map((ing, idx) => (
+                              <Chip key={idx} label={ing} size="small" variant="outlined" sx={{ fontSize: '10px', height: '20px' }} />
+                            ))}
+                            {produto.ingredientes.length > 3 && (
+                              <Chip label={`+${produto.ingredientes.length - 3}`} size="small" variant="outlined" sx={{ fontSize: '10px', height: '20px' }} />
+                            )}
+                          </Box>
+                        )}
+                        
+                        <Typography variant="h6" color="primary" sx={{ fontWeight: 'bold' }}>
                           R$ {parseFloat(produto.preco).toFixed(2)}
                         </Typography>
                       </CardContent>
                       
-                      <CardActions>
+                      <CardActions sx={{ p: 2, pt: 0 }}>
                         <Button
                           fullWidth
                           variant="contained"

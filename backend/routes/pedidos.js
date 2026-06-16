@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const pedidosService = require('../services/pedidosService');
 const jwt = require('jsonwebtoken');
+const auth = require('../middleware/auth');
 
 // Middleware para verificar token JWT
 function verificarToken(req, res, next) {
@@ -386,13 +387,13 @@ router.get('/mesa/:mesaId/conta', verificarToken, async (req, res) => {
 });
 
 // Fechar conta da mesa (finalizar todos os pedidos e liberar mesa)
-router.post('/mesa/:mesaId/fechar-conta', verificarToken, async (req, res) => {
+router.post('/mesa/:mesaId/fechar-conta', auth(['caixa', 'admin', 'gerente']), async (req, res) => {
   try {
     const { mesaId } = req.params;
-    const { forma_pagamento_id } = req.body;
+    const { forma_pagamento_id, pagamentos } = req.body;
 
-    if (!forma_pagamento_id) {
-      return res.status(400).json({ mensagem: 'Forma de pagamento é obrigatória' });
+    if (!forma_pagamento_id && (!pagamentos || !Array.isArray(pagamentos) || pagamentos.length === 0)) {
+      return res.status(400).json({ mensagem: 'Forma de pagamento ou lista de pagamentos é obrigatória' });
     }
 
     // Importar supabase
@@ -430,15 +431,44 @@ router.post('/mesa/:mesaId/fechar-conta', verificarToken, async (req, res) => {
     // Calcular valor total
     const valorTotal = pedidos.reduce((total, pedido) => total + parseFloat(pedido.valor_total || 0), 0);
 
-    // Buscar forma de pagamento para validação
-    const { data: formaPagamento, error: erroFormaPag } = await supabase
-      .from('formas_pagamento')
-      .select('*')
-      .eq('id', forma_pagamento_id)
-      .single();
+    // Estruturar lista final de pagamentos para processar
+    let listaPagamentos = [];
 
-    if (erroFormaPag || !formaPagamento) {
-      return res.status(400).json({ mensagem: 'Forma de pagamento inválida' });
+    if (pagamentos && Array.isArray(pagamentos) && pagamentos.length > 0) {
+      listaPagamentos = pagamentos.map(p => ({
+        forma_pagamento_id: p.forma_pagamento_id,
+        valor: parseFloat(p.valor)
+      }));
+
+      // Validar a soma dos pagamentos
+      const somaPagamentos = listaPagamentos.reduce((total, p) => total + p.valor, 0);
+      
+      // Permitir pequena variação de precisão de centavos (0.02)
+      if (Math.abs(somaPagamentos - valorTotal) > 0.02) {
+        return res.status(400).json({ 
+          mensagem: `A soma dos pagamentos (R$ ${somaPagamentos.toFixed(2)}) deve ser igual ao total da conta (R$ ${valorTotal.toFixed(2)})` 
+        });
+      }
+    } else {
+      // Converter pagamento único tradicional
+      listaPagamentos = [{
+        forma_pagamento_id,
+        valor: valorTotal
+      }];
+    }
+
+    // Validar se as formas de pagamento existem no banco
+    for (const p of listaPagamentos) {
+      const { data: formaPagamento, error: erroFormaPag } = await supabase
+        .from('formas_pagamento')
+        .select('*')
+        .eq('id', p.forma_pagamento_id)
+        .single();
+
+      if (erroFormaPag || !formaPagamento) {
+        return res.status(400).json({ mensagem: `Forma de pagamento inválida: ${p.forma_pagamento_id}` });
+      }
+      p.nomeFormaPagamento = formaPagamento.nome; // Guardar para a resposta
     }
 
     // Atualizar status de todos os pedidos para 'entregue'
@@ -460,22 +490,23 @@ router.post('/mesa/:mesaId/fechar-conta', verificarToken, async (req, res) => {
       .limit(1)
       .single();
 
-    // Se houver caixa aberto, registrar movimentação
+    // Se houver caixa aberto, registrar movimentações
     if (caixaAberto && !erroCaixa) {
+      const movimentacoes = listaPagamentos.map(p => ({
+        caixa_id: caixaAberto.id,
+        tipo: 'entrada',
+        valor: p.valor,
+        descricao: `Fechamento Mesa ${mesa.numero} - ${p.nomeFormaPagamento} (${pedidos.length} pedido(s))`,
+        forma_pagamento_id: p.forma_pagamento_id,
+        usuario_id: req.usuario.id
+      }));
+
       const { error: erroMovimentacao } = await supabase
         .from('movimentacoes_caixa')
-        .insert({
-          caixa_id: caixaAberto.id,
-          tipo: 'entrada',
-          valor: valorTotal,
-          descricao: `Fechamento Mesa ${mesa.numero} - ${pedidos.length} pedido(s)`,
-          forma_pagamento_id: forma_pagamento_id,
-          usuario_id: req.usuario.id
-        });
+        .insert(movimentacoes);
 
       if (erroMovimentacao) {
-        console.error('Erro ao registrar movimentação:', erroMovimentacao);
-        // Não interrompe o fluxo, apenas loga o erro
+        console.error('Erro ao registrar movimentação de caixa:', erroMovimentacao);
       }
     }
 
@@ -496,7 +527,7 @@ router.post('/mesa/:mesaId/fechar-conta', verificarToken, async (req, res) => {
     res.json({
       mensagem: 'Conta fechada com sucesso',
       valorTotal,
-      formaPagamento: formaPagamento.nome,
+      pagamentos: listaPagamentos.map(p => ({ formaPagamento: p.nomeFormaPagamento, valor: p.valor })),
       pedidosFinalizados: pedidos.length,
       movimentacaoRegistrada: !!caixaAberto
     });
