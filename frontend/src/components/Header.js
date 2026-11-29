@@ -1,8 +1,8 @@
 import React from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   AppBar, Toolbar, Typography, Button, Box, IconButton,
-  Menu, MenuItem, Divider
+  Menu, MenuItem, Divider, Avatar, Chip, Tooltip
 } from '@mui/material';
 import {
   Dashboard as DashboardIcon,
@@ -15,225 +15,228 @@ import {
   ExitToApp as ExitToAppIcon,
   AccountBalance as AccountBalanceIcon,
   SoupKitchen as SoupKitchenIcon,
-  MenuBook as MenuBookIcon
+  MenuBook as MenuBookIcon,
+  LocalFireDepartment as FireIcon
 } from '@mui/icons-material';
 import { useAuth } from '../contexts/AuthContext';
+
+const ROLE_LABELS = {
+  admin: 'Admin',
+  gerente: 'Gerente',
+  garcom: 'Garçom',
+  cozinheiro: 'Cozinha',
+  caixa: 'Caixa'
+};
 
 function Header() {
   const { currentUser, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [anchorEl, setAnchorEl] = React.useState(null);
 
-  const handleMenuOpen = (event) => {
-    setAnchorEl(event.currentTarget);
+  const handleMenuOpen = (event) => setAnchorEl(event.currentTarget);
+  const handleMenuClose = () => setAnchorEl(null);
+
+  const handleLogout = () => {
+    handleMenuClose();
+    logout();
+    navigate('/login', { replace: true });
   };
 
-  const handleMenuClose = () => {
-    setAnchorEl(null);
-  };
-
-  const handleLogout = async () => {
-    try {
-      await logout();
-      navigate('/login');
-    } catch (error) {
-      console.error('Erro ao fazer logout:', error);
-    }
-  };
-
-  // Verificar permissões baseadas no cargo/role (suporta ambos os campos)
-  const userRole = currentUser?.cargo || currentUser?.role;
+  const userRole = currentUser?.cargo || currentUser?.role || '';
   const isAdmin = userRole === 'admin';
   const isGerente = userRole === 'gerente';
   const isCozinheiro = userRole === 'cozinheiro';
+  const isCaixa = userRole === 'caixa';
   const isAdminOrGerente = isAdmin || isGerente;
-  const canAccessCozinha = isAdmin || isGerente || isCozinheiro;
+  const canAccessFinanceiro = isAdminOrGerente || isCaixa;
+  const canAccessCozinha = isAdminOrGerente || isCozinheiro;
+
+  const navItems = [
+    { label: 'Dashboard', to: '/', icon: <DashboardIcon fontSize="small" />, show: true },
+    { label: 'Mesas', to: '/mesas', icon: <TableBarIcon fontSize="small" />, show: true },
+    { label: 'Pedidos', to: '/pedidos', icon: <ReceiptIcon fontSize="small" />, show: true },
+    { label: 'Cozinha', to: '/cozinha', icon: <SoupKitchenIcon fontSize="small" />, show: canAccessCozinha },
+    { label: 'Produtos', to: '/produtos', icon: <RestaurantIcon fontSize="small" />, show: true },
+    { label: 'Cardápio', to: '/cardapio', icon: <MenuBookIcon fontSize="small" />, show: true },
+    { label: 'Financeiro', to: '/financeiro', icon: <AccountBalanceIcon fontSize="small" />, show: canAccessFinanceiro },
+    { label: 'Relatórios', to: '/relatorios', icon: <AssessmentIcon fontSize="small" />, show: isAdminOrGerente },
+    { label: 'Usuários', to: '/usuarios', icon: <PersonIcon fontSize="small" />, show: isAdminOrGerente }
+  ].filter((item) => item.show);
+
+  const isActive = (path) => {
+    if (path === '/') return location.pathname === '/';
+    return location.pathname.startsWith(path);
+  };
 
   return (
-    <AppBar position="static">
-      <Toolbar>
+    <AppBar
+      position="sticky"
+      elevation={0}
+      sx={{
+        bgcolor: '#1C1917',
+        borderBottom: '1px solid rgba(255,255,255,0.08)',
+        backdropFilter: 'blur(12px)'
+      }}
+    >
+      <Toolbar sx={{ minHeight: 68, px: { xs: 1.5, md: 3 }, gap: 1 }}>
         <IconButton
           edge="start"
           color="inherit"
           aria-label="menu"
-          sx={{ mr: 2, display: { xs: 'flex', md: 'none' } }}
+          sx={{ display: { xs: 'flex', lg: 'none' } }}
           onClick={handleMenuOpen}
         >
           <MenuIcon />
         </IconButton>
 
-        <Typography
-          variant="h6"
+        {/* Marca */}
+        <Box
           component={RouterLink}
           to="/"
           sx={{
-            flexGrow: 1,
-            textDecoration: 'none',
-            color: 'inherit',
             display: 'flex',
-            alignItems: 'center'
+            alignItems: 'center',
+            gap: 1.2,
+            textDecoration: 'none',
+            color: '#FAFAF9',
+            mr: { xs: 'auto', lg: 3 }
           }}
         >
-          <RestaurantIcon sx={{ mr: 1 }} />
-          Hamburgueria
-        </Typography>
+          <Box
+            sx={{
+              width: 38,
+              height: 38,
+              borderRadius: 2.5,
+              background: 'linear-gradient(135deg, #F97316 0%, #EA580C 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 4px 14px rgba(234, 88, 12, 0.45)'
+            }}
+          >
+            <FireIcon sx={{ color: '#FFF', fontSize: 22 }} />
+          </Box>
+          <Box>
+            <Typography variant="subtitle1" sx={{ fontWeight: 800, lineHeight: 1.1, letterSpacing: '-0.02em', color: '#FFF' }}>
+              Brasa Gourmet
+            </Typography>
+            <Typography variant="caption" sx={{ color: '#A8A29E', fontSize: '0.68rem', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+              Gestão & Salão
+            </Typography>
+          </Box>
+        </Box>
 
-        {/* Menu para dispositivos móveis */}
+        {/* Navegação Desktop */}
+        <Box sx={{ display: { xs: 'none', lg: 'flex' }, alignItems: 'center', gap: 0.5, flexGrow: 1 }}>
+          {navItems.map((item) => {
+            const active = isActive(item.to);
+            return (
+              <Button
+                key={item.to}
+                component={RouterLink}
+                to={item.to}
+                startIcon={item.icon}
+                size="small"
+                sx={{
+                  px: 1.5,
+                  py: 0.9,
+                  borderRadius: 2.2,
+                  color: active ? '#FFF' : '#D6D3D1',
+                  bgcolor: active ? 'rgba(234, 88, 12, 0.22)' : 'transparent',
+                  border: active ? '1px solid rgba(249, 115, 22, 0.45)' : '1px solid transparent',
+                  '&:hover': {
+                    bgcolor: active ? 'rgba(234, 88, 12, 0.30)' : 'rgba(255, 255, 255, 0.08)',
+                    color: '#FFF'
+                  }
+                }}
+              >
+                {item.label}
+              </Button>
+            );
+          })}
+        </Box>
+
+        {/* Perfil e Logout */}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
+          <Box sx={{ display: { xs: 'none', sm: 'flex' }, alignItems: 'center', gap: 1 }}>
+            <Avatar
+              sx={{
+                width: 32,
+                height: 32,
+                bgcolor: 'primary.main',
+                fontSize: '0.85rem',
+                fontWeight: 700
+              }}
+            >
+              {(currentUser?.nome || 'U').charAt(0).toUpperCase()}
+            </Avatar>
+            <Box sx={{ lineHeight: 1.15 }}>
+              <Typography variant="body2" sx={{ color: '#FAFAF9', fontWeight: 600, fontSize: '0.82rem' }}>
+                {currentUser?.nome || 'Usuário'}
+              </Typography>
+              <Chip
+                label={ROLE_LABELS[userRole] || userRole}
+                size="small"
+                sx={{
+                  height: 18,
+                  fontSize: '0.65rem',
+                  bgcolor: 'rgba(249, 115, 22, 0.2)',
+                  color: '#FDBA74',
+                  fontWeight: 700
+                }}
+              />
+            </Box>
+          </Box>
+
+          <Tooltip title="Sair do sistema">
+            <IconButton
+              onClick={handleLogout}
+              size="small"
+              sx={{
+                color: '#D6D3D1',
+                border: '1px solid rgba(255,255,255,0.12)',
+                borderRadius: 2,
+                '&:hover': { bgcolor: 'rgba(220, 38, 38, 0.2)', color: '#FCA5A5', borderColor: 'rgba(220,38,38,0.4)' }
+              }}
+            >
+              <ExitToAppIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Box>
+
+        {/* Menu Mobile */}
         <Menu
           anchorEl={anchorEl}
           open={Boolean(anchorEl)}
           onClose={handleMenuClose}
+          PaperProps={{ sx: { minWidth: 220, mt: 1 } }}
         >
-          <MenuItem onClick={() => { navigate('/'); handleMenuClose(); }}>
-            <DashboardIcon sx={{ mr: 1 }} /> Dashboard
-          </MenuItem>
-
-          <MenuItem onClick={() => { navigate('/pedidos'); handleMenuClose(); }}>
-            <ReceiptIcon sx={{ mr: 1 }} /> Pedidos
-          </MenuItem>
-
-          <MenuItem onClick={() => { navigate('/mesas'); handleMenuClose(); }}>
-            <TableBarIcon sx={{ mr: 1 }} /> Mesas
-          </MenuItem>
-
-          <MenuItem onClick={() => { navigate('/produtos'); handleMenuClose(); }}>
-            <RestaurantIcon sx={{ mr: 1 }} /> Produtos
-          </MenuItem>
-
-          <MenuItem onClick={() => { navigate('/cardapio'); handleMenuClose(); }}>
-            <MenuBookIcon sx={{ mr: 1 }} /> Cardápio
-          </MenuItem>
-
-          {isAdminOrGerente && (
-            <MenuItem onClick={() => { navigate('/relatorios'); handleMenuClose(); }}>
-              <AssessmentIcon sx={{ mr: 1 }} /> Relatórios
-            </MenuItem>
-          )}
-
-          {isAdminOrGerente && (
-            <MenuItem onClick={() => { navigate('/financeiro'); handleMenuClose(); }}>
-              <AccountBalanceIcon sx={{ mr: 1 }} /> Financeiro
-            </MenuItem>
-          )}
-
-          {isAdmin && (
-            <MenuItem onClick={() => { navigate('/usuarios'); handleMenuClose(); }}>
-              <PersonIcon sx={{ mr: 1 }} /> Usuários
-            </MenuItem>
-          )}
-
-          {canAccessCozinha && (
-            <MenuItem onClick={() => { navigate('/cozinha'); handleMenuClose(); }}>
-              <SoupKitchenIcon sx={{ mr: 1 }} /> Cozinha
-            </MenuItem>
-          )}
-
+          <Box sx={{ px: 2, py: 1 }}>
+            <Typography variant="subtitle2" fontWeight={700}>{currentUser?.nome || 'Usuário'}</Typography>
+            <Typography variant="caption" color="text.secondary">{ROLE_LABELS[userRole] || userRole}</Typography>
+          </Box>
           <Divider />
-
-          <MenuItem onClick={handleLogout}>
-            <ExitToAppIcon sx={{ mr: 1 }} /> Sair
+          {navItems.map((item) => (
+            <MenuItem
+              key={item.to}
+              selected={isActive(item.to)}
+              onClick={() => {
+                navigate(item.to);
+                handleMenuClose();
+              }}
+              sx={{ gap: 1.5, py: 1.1 }}
+            >
+              {item.icon}
+              {item.label}
+            </MenuItem>
+          ))}
+          <Divider />
+          <MenuItem onClick={handleLogout} sx={{ gap: 1.5, color: 'error.main' }}>
+            <ExitToAppIcon fontSize="small" />
+            Sair
           </MenuItem>
         </Menu>
-
-        {/* Botões para desktop */}
-        <Box sx={{ display: { xs: 'none', md: 'flex' } }}>
-          <Button
-            color="inherit"
-            component={RouterLink}
-            to="/"
-            startIcon={<DashboardIcon />}
-          >
-            Dashboard
-          </Button>
-
-          <Button
-            color="inherit"
-            component={RouterLink}
-            to="/pedidos"
-            startIcon={<ReceiptIcon />}
-          >
-            Pedidos
-          </Button>
-
-          <Button
-            color="inherit"
-            component={RouterLink}
-            to="/mesas"
-            startIcon={<TableBarIcon />}
-          >
-            Mesas
-          </Button>
-
-          <Button
-            color="inherit"
-            component={RouterLink}
-            to="/produtos"
-            startIcon={<RestaurantIcon />}
-          >
-            Produtos
-          </Button>
-
-          <Button
-            color="inherit"
-            component={RouterLink}
-            to="/cardapio"
-            startIcon={<MenuBookIcon />}
-          >
-            Cardápio
-          </Button>
-
-          {isAdminOrGerente && (
-            <Button
-              color="inherit"
-              component={RouterLink}
-              to="/relatorios"
-              startIcon={<AssessmentIcon />}
-            >
-              Relatórios
-            </Button>
-          )}
-
-          {isAdminOrGerente && (
-            <Button
-              color="inherit"
-              component={RouterLink}
-              to="/financeiro"
-              startIcon={<AccountBalanceIcon />}
-            >
-              Financeiro
-            </Button>
-          )}
-
-          {isAdmin && (
-            <Button
-              color="inherit"
-              component={RouterLink}
-              to="/usuarios"
-              startIcon={<PersonIcon />}
-            >
-              Usuários
-            </Button>
-          )}
-
-          {canAccessCozinha && (
-            <Button
-              color="inherit"
-              component={RouterLink}
-              to="/cozinha"
-              startIcon={<SoupKitchenIcon />}
-            >
-              Cozinha
-            </Button>
-          )}
-
-          <Button
-            color="inherit"
-            onClick={handleLogout}
-            startIcon={<ExitToAppIcon />}
-          >
-            Sair
-          </Button>
-        </Box>
       </Toolbar>
     </AppBar>
   );

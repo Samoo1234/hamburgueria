@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Box, Typography, Paper, Button, TextField, CircularProgress,
+  Container, Box, Typography, Paper, Button, TextField, CircularProgress,
   Alert, Divider, Grid, Avatar
 } from '@mui/material';
 import {
@@ -11,120 +11,106 @@ import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 
 function Perfil() {
-  const { currentUser } = useAuth();
+  const { currentUser, updateUser } = useAuth();
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
   const [formData, setFormData] = useState({
     nome: currentUser?.nome || '',
     email: currentUser?.email || '',
+    senhaAtual: '',
     senha: '',
     confirmarSenha: ''
   });
-  
+
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData({
-      ...formData,
-      [name]: value
-    });
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
-  
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    
-    // Validar campos
-    if (!formData.nome || !formData.email) {
-      setError('Nome e email são obrigatórios');
+
+    if (!formData.nome.trim() || !formData.email.trim()) {
+      setError('Nome e email são obrigatórios.');
       return;
     }
-    
-    // Validar senhas se estiver alterando
-    if (formData.senha && formData.senha !== formData.confirmarSenha) {
-      setError('As senhas não coincidem');
-      return;
+
+    if (formData.senha) {
+      if (formData.senha.length < 6) {
+        setError('A nova senha deve ter pelo menos 6 caracteres.');
+        return;
+      }
+      if (formData.senha !== formData.confirmarSenha) {
+        setError('As senhas não coincidem.');
+        return;
+      }
+      if (!formData.senhaAtual) {
+        setError('Informe sua senha atual para alterar a senha.');
+        return;
+      }
     }
-    
+
     try {
       setLoading(true);
       setError('');
       setSuccess('');
-      
-      const userData = {
-        nome: formData.nome,
-        email: formData.email
-      };
-      
-      // Adicionar senha apenas se for fornecida
+
+      await api.put(`/api/usuarios/${currentUser.id}`, {
+        nome: formData.nome.trim(),
+        email: formData.email.trim()
+      });
+
       if (formData.senha) {
-        userData.senha = formData.senha;
+        await api.patch(`/api/usuarios/${currentUser.id}/senha`, {
+          senhaAtual: formData.senhaAtual,
+          novaSenha: formData.senha
+        });
       }
-      
-      await api.put(`/api/usuarios/${currentUser.id}`, userData);
-      
-      // Atualizar informações no localStorage
-      const storedUser = JSON.parse(localStorage.getItem('garcomUser'));
-      const updatedUser = {
-        ...storedUser,
-        nome: formData.nome,
-        email: formData.email
-      };
-      localStorage.setItem('garcomUser', JSON.stringify(updatedUser));
-      
+
+      updateUser({
+        nome: formData.nome.trim(),
+        email: formData.email.trim()
+      });
+
       setSuccess('Perfil atualizado com sucesso!');
-      
-      // Limpar campos de senha
-      setFormData({
-        ...formData,
+      setFormData((prev) => ({
+        ...prev,
+        senhaAtual: '',
         senha: '',
         confirmarSenha: ''
-      });
+      }));
     } catch (err) {
-      console.error('Erro ao atualizar perfil:', err);
-      setError('Não foi possível atualizar o perfil. Tente novamente.');
+      setError(err.response?.data?.mensagem || 'Não foi possível atualizar o perfil.');
     } finally {
       setLoading(false);
     }
   };
-  
+
   return (
-    <Box>
-      <Typography variant="h4" gutterBottom>
+    <Container maxWidth="sm" sx={{ py: 3 }}>
+      <Typography variant="h5" gutterBottom sx={{ mb: 2 }}>
         Meu Perfil
       </Typography>
-      
-      <Paper sx={{ p: 3, maxWidth: 600, mx: 'auto' }}>
+
+      <Paper sx={{ p: 3, borderRadius: 4 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', mb: 3 }}>
-          <Avatar
-            sx={{ width: 80, height: 80, bgcolor: 'primary.main', mr: 2 }}
-          >
-            <PersonIcon sx={{ fontSize: 40 }} />
+          <Avatar sx={{ width: 64, height: 64, bgcolor: 'primary.main', mr: 2, fontSize: '1.6rem', fontWeight: 800 }}>
+            {(currentUser?.nome || 'G').charAt(0).toUpperCase() || <PersonIcon />}
           </Avatar>
-          
           <Box>
-            <Typography variant="h5">
-              {currentUser?.nome}
-            </Typography>
-            <Typography variant="body1" color="text.secondary">
-              Garçom
+            <Typography variant="h6">{currentUser?.nome}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              {currentUser?.email}
             </Typography>
           </Box>
         </Box>
-        
+
         <Divider sx={{ mb: 3 }} />
-        
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {error}
-          </Alert>
-        )}
-        
-        {success && (
-          <Alert severity="success" sx={{ mb: 2 }}>
-            {success}
-          </Alert>
-        )}
-        
+
+        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        {success && <Alert severity="success" sx={{ mb: 2 }}>{success}</Alert>}
+
         <Box component="form" onSubmit={handleSubmit}>
           <Grid container spacing={2}>
             <Grid item xs={12}>
@@ -137,7 +123,7 @@ function Perfil() {
                 required
               />
             </Grid>
-            
+
             <Grid item xs={12}>
               <TextField
                 fullWidth
@@ -149,13 +135,24 @@ function Perfil() {
                 required
               />
             </Grid>
-            
+
             <Grid item xs={12}>
-              <Typography variant="subtitle1" sx={{ mt: 2, mb: 1 }}>
-                Alterar Senha (deixe em branco para manter a atual)
+              <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>
+                Alterar Senha (opcional)
               </Typography>
             </Grid>
-            
+
+            <Grid item xs={12}>
+              <TextField
+                fullWidth
+                label="Senha Atual"
+                name="senhaAtual"
+                type="password"
+                value={formData.senhaAtual}
+                onChange={handleInputChange}
+              />
+            </Grid>
+
             <Grid item xs={12} sm={6}>
               <TextField
                 fullWidth
@@ -166,7 +163,7 @@ function Perfil() {
                 onChange={handleInputChange}
               />
             </Grid>
-            
+
             <Grid item xs={12} sm={6}>
               <TextField
                 fullWidth
@@ -177,22 +174,23 @@ function Perfil() {
                 onChange={handleInputChange}
               />
             </Grid>
-            
-            <Grid item xs={12} sx={{ mt: 2 }}>
+
+            <Grid item xs={12} sx={{ mt: 1 }}>
               <Button
                 type="submit"
                 variant="contained"
                 startIcon={<SaveIcon />}
                 disabled={loading}
                 fullWidth
+                size="large"
               >
-                {loading ? <CircularProgress size={24} /> : 'Salvar Alterações'}
+                {loading ? <CircularProgress size={22} color="inherit" /> : 'Salvar Alterações'}
               </Button>
             </Grid>
           </Grid>
         </Box>
       </Paper>
-    </Box>
+    </Container>
   );
 }
 

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Box, Typography, Grid, Card, CardContent, CardMedia,
+  Container, Box, Typography, Grid, Card, CardContent, CardMedia,
   CardActions, Button, Chip, CircularProgress, Alert,
   Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, MenuItem, FormControl, InputLabel, Select,
@@ -30,6 +30,8 @@ function Produtos() {
     destaque: false
   });
   const [isEditing, setIsEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [dialogError, setDialogError] = useState('');
 
   const { currentUser } = useAuth();
   const userRole = currentUser?.cargo || currentUser?.role;
@@ -54,10 +56,18 @@ function Produtos() {
   };
 
   const handleOpenDialog = (produto = null) => {
+    setDialogError('');
     if (produto) {
       setCurrentProduto({
-        ...produto,
-        ingredientes: produto.ingredientes ? produto.ingredientes.join(', ') : ''
+        id: produto.id,
+        nome: produto.nome || '',
+        descricao: produto.descricao || '',
+        preco: produto.preco ?? '',
+        categoria: produto.categoria || '',
+        imagem: produto.imagem || '',
+        ingredientes: Array.isArray(produto.ingredientes) ? produto.ingredientes.join(', ') : '',
+        disponivel: produto.disponivel !== false,
+        destaque: Boolean(produto.destaque)
       });
       setIsEditing(true);
     } else {
@@ -88,14 +98,28 @@ function Produtos() {
     });
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    const precoNum = parseFloat(currentProduto.preco);
+    if (!currentProduto.nome.trim() || !currentProduto.categoria || !Number.isFinite(precoNum) || precoNum < 0) {
+      setDialogError('Preencha nome, categoria e um preço válido (maior ou igual a zero).');
+      return;
+    }
+
     try {
+      setSaving(true);
+      setDialogError('');
       const produtoData = {
-        ...currentProduto,
-        preco: parseFloat(currentProduto.preco),
+        nome: currentProduto.nome.trim(),
+        descricao: currentProduto.descricao.trim(),
+        preco: precoNum,
+        categoria: currentProduto.categoria,
+        imagem: currentProduto.imagem.trim(),
         ingredientes: currentProduto.ingredientes
-          ? currentProduto.ingredientes.split(',').map(item => item.trim())
-          : []
+          ? currentProduto.ingredientes.split(',').map((item) => item.trim()).filter(Boolean)
+          : [],
+        disponivel: Boolean(currentProduto.disponivel),
+        destaque: Boolean(currentProduto.destaque)
       };
 
       if (isEditing) {
@@ -104,11 +128,13 @@ function Produtos() {
         await api.post('/api/produtos', produtoData);
       }
 
-      fetchProdutos();
+      await fetchProdutos();
       handleCloseDialog();
     } catch (err) {
       console.error('Erro ao salvar produto:', err);
-      setError('Erro ao salvar produto. Verifique os dados e tente novamente.');
+      setDialogError(err.response?.data?.mensagem || 'Erro ao salvar produto. Verifique os dados.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -156,7 +182,7 @@ function Produtos() {
   }
 
   return (
-    <Box>
+    <Container maxWidth="xl" sx={{ py: 3.5 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Typography variant="h4">Produtos</Typography>
 
@@ -215,8 +241,8 @@ function Produtos() {
                     size="small"
                   />
 
-                  <Typography variant="h6" color="primary">
-                    R$ {parseFloat(produto.preco).toFixed(2)}
+                  <Typography variant="h6" color="primary" sx={{ fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
+                    R$ {(parseFloat(produto.preco) || 0).toFixed(2)}
                   </Typography>
                 </Box>
               </CardContent>
@@ -258,6 +284,11 @@ function Produtos() {
         <DialogTitle>{isEditing ? 'Editar Produto' : 'Novo Produto'}</DialogTitle>
 
         <DialogContent>
+          {dialogError && (
+            <Alert severity="error" sx={{ mb: 2, mt: 1 }}>
+              {dialogError}
+            </Alert>
+          )}
           <TextField
             margin="dense"
             name="nome"
@@ -354,13 +385,13 @@ function Produtos() {
         </DialogContent>
 
         <DialogActions>
-          <Button onClick={handleCloseDialog}>Cancelar</Button>
-          <Button onClick={handleSubmit} variant="contained">
-            Salvar
+          <Button onClick={handleCloseDialog} disabled={saving}>Cancelar</Button>
+          <Button onClick={handleSubmit} variant="contained" disabled={saving}>
+            {saving ? <CircularProgress size={22} /> : 'Salvar'}
           </Button>
         </DialogActions>
       </Dialog>
-    </Box>
+    </Container>
   );
 }
 

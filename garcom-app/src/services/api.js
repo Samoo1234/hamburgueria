@@ -1,42 +1,40 @@
 import axios from 'axios';
 
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:3333';
+
 const api = axios.create({
-  baseURL: 'http://localhost:3333',
+  baseURL: API_URL,
+  timeout: 15000,
   headers: {
-    'Content-Type': 'application/json',
-  },
+    'Content-Type': 'application/json'
+  }
 });
 
-// Adicionar token de autenticação se existir no localStorage
-const token = localStorage.getItem('garcomToken');
-if (token) {
-  api.defaults.headers.common['x-auth-token'] = token;
-}
-
-// Adicionar interceptor para atualizar o token em todas as requisições
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('garcomToken');
     if (token) {
       config.headers['x-auth-token'] = token;
+    } else {
+      delete config.headers['x-auth-token'];
     }
     return config;
   },
-  (error) => {
-    return Promise.reject(error);
-  }
+  (error) => Promise.reject(error)
 );
 
-// Interceptor para tratar erros de autenticação
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
-      // Token expirado ou inválido
+    const status = error.response?.status;
+    const isLoginRequest = (error.config?.url || '').includes('/api/usuarios/login');
+
+    if (status === 401 && !isLoginRequest) {
       localStorage.removeItem('garcomToken');
       localStorage.removeItem('garcomUser');
-      // Redirecionar para login se necessário
-      window.location.href = '/login';
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login';
+      }
     }
     return Promise.reject(error);
   }

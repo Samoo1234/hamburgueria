@@ -1,5 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import api from '../services/api';
 
 const AuthContext = createContext();
@@ -13,84 +12,75 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Inicializar cliente Supabase
-  const supabaseUrl = process.env.REACT_APP_SUPABASE_URL;
-  const supabaseAnonKey = process.env.REACT_APP_SUPABASE_ANON_KEY;
-  const supabase = createClient(supabaseUrl, supabaseAnonKey);
-
   useEffect(() => {
-    // Verificar se há um token no localStorage
-    const token = localStorage.getItem('authToken');
-    if (token) {
-      // Verificar se o token é válido
-      api.defaults.headers.common['x-auth-token'] = token;
-      api.get('/api/usuarios/verificar-token')
-        .then(response => {
-          if (response.data.valido) {
-            setCurrentUser(response.data.usuario);
-          } else {
-            // Token inválido, remover do localStorage
-            localStorage.removeItem('authToken');
-            api.defaults.headers.common['x-auth-token'] = null;
+    let ativo = true;
+
+    async function checkAuth() {
+      try {
+        const token = localStorage.getItem('authToken');
+        if (token) {
+          api.defaults.headers.common['x-auth-token'] = token;
+          const response = await api.get('/api/usuarios/verificar-token');
+          if (ativo) {
+            if (response.data?.valido && response.data?.usuario) {
+              setCurrentUser(response.data.usuario);
+            } else {
+              localStorage.removeItem('authToken');
+              delete api.defaults.headers.common['x-auth-token'];
+              setCurrentUser(null);
+            }
           }
-        })
-        .catch(err => {
-          console.error('Erro ao verificar token:', err);
+        }
+      } catch (err) {
+        if (ativo) {
           localStorage.removeItem('authToken');
-          api.defaults.headers.common['x-auth-token'] = null;
-        })
-        .finally(() => {
-          setLoading(false);
-        });
-    } else {
-      setLoading(false);
+          delete api.defaults.headers.common['x-auth-token'];
+          setCurrentUser(null);
+        }
+      } finally {
+        if (ativo) setLoading(false);
+      }
     }
+
+    checkAuth();
+    return () => {
+      ativo = false;
+    };
   }, []);
 
-  // Login com email e senha
-  async function login(email, senha) {
+  const login = useCallback(async (email, senha) => {
     try {
       setError('');
       const response = await api.post('/api/usuarios/login', { email, senha });
-      
-      // Armazenar token no localStorage
-      localStorage.setItem('authToken', response.data.token);
-      
-      // Configurar token no cabeçalho para futuras requisições
-      api.defaults.headers.common['x-auth-token'] = response.data.token;
-      
-      setCurrentUser(response.data.usuario);
-      return response.data.usuario;
-    } catch (err) {
-      console.error('Erro ao fazer login:', err);
-      setError(err.response?.data?.mensagem || 'Falha ao fazer login');
-      throw err;
-    }
-  }
+      const { token, usuario } = response.data;
 
-  // Logout
-  async function logout() {
-    try {
-      // Remover token do localStorage
-      localStorage.removeItem('authToken');
-      
-      // Remover token do cabeçalho
-      api.defaults.headers.common['x-auth-token'] = null;
-      
-      setCurrentUser(null);
+      localStorage.setItem('authToken', token);
+      api.defaults.headers.common['x-auth-token'] = token;
+      setCurrentUser(usuario);
+      return usuario;
     } catch (err) {
-      console.error('Erro ao fazer logout:', err);
-      setError('Falha ao fazer logout');
+      const mensagem = err.response?.data?.mensagem || 'Email ou senha inválidos.';
+      setError(mensagem);
+      throw new Error(mensagem);
     }
-  }
+  }, []);
 
-  const value = {
-    currentUser,
-    login,
-    logout,
-    error,
-    supabase
-  };
+  const logout = useCallback(() => {
+    localStorage.removeItem('authToken');
+    delete api.defaults.headers.common['x-auth-token'];
+    setCurrentUser(null);
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      currentUser,
+      loading,
+      login,
+      logout,
+      error
+    }),
+    [currentUser, loading, login, logout, error]
+  );
 
   return (
     <AuthContext.Provider value={value}>

@@ -1,4 +1,4 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import React, { createContext, useState, useEffect, useContext, useMemo, useCallback } from 'react';
 import api from '../services/api';
 
 const AuthContext = createContext();
@@ -13,67 +13,96 @@ export function AuthProvider({ children }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    // Verificar se há um usuário logado no localStorage
-    const storedUser = localStorage.getItem('garcomUser');
-    const token = localStorage.getItem('garcomToken');
-    
-    if (storedUser && token) {
-      const user = JSON.parse(storedUser);
-      setCurrentUser(user);
-      
-      // Configurar o token para todas as requisições
-      api.defaults.headers.common['x-auth-token'] = token;
+    let ativo = true;
+
+    async function checkAuth() {
+      try {
+        const token = localStorage.getItem('garcomToken');
+        if (!token) {
+          if (ativo) setCurrentUser(null);
+          return;
+        }
+
+        const response = await api.get('/api/usuarios/verificar-token');
+        if (ativo) {
+          if (response.data?.valido && response.data?.usuario) {
+            const usuario = response.data.usuario;
+            localStorage.setItem('garcomUser', JSON.stringify(usuario));
+            setCurrentUser(usuario);
+          } else {
+            localStorage.removeItem('garcomToken');
+            localStorage.removeItem('garcomUser');
+            setCurrentUser(null);
+          }
+        }
+      } catch {
+        if (ativo) {
+          localStorage.removeItem('garcomToken');
+          localStorage.removeItem('garcomUser');
+          setCurrentUser(null);
+        }
+      } finally {
+        if (ativo) setLoading(false);
+      }
     }
-    
-    setLoading(false);
+
+    checkAuth();
+    return () => {
+      ativo = false;
+    };
   }, []);
 
-  const login = async (email, senha) => {
+  const login = useCallback(async (email, senha) => {
     try {
       setError('');
-      
       const response = await api.post('/api/usuarios/login', { email, senha });
       const { token, usuario } = response.data;
-      
-      // Verificar se o usuário é um garçom
-      if (usuario.role !== 'garcom') {
-        setError('Acesso permitido apenas para garçons');
-        return false;
+      const roleEfetivo = usuario.role || usuario.cargo;
+
+      if (!['garcom', 'admin', 'gerente'].includes(roleEfetivo)) {
+        throw new Error('Acesso permitido apenas para garçons e gerência');
       }
-      
-      // Salvar usuário e token no localStorage
-      localStorage.setItem('garcomUser', JSON.stringify(usuario));
+
       localStorage.setItem('garcomToken', token);
-      
-      // Configurar o token para todas as requisições
-      api.defaults.headers.common['x-auth-token'] = token;
-      
+      localStorage.setItem('garcomUser', JSON.stringify(usuario));
       setCurrentUser(usuario);
-      return true;
+      return usuario;
     } catch (err) {
-      console.error('Erro no login:', err);
-      setError(err.response?.data?.mensagem || 'Erro ao fazer login. Tente novamente.');
-      return false;
+      const mensagem = err.response?.data?.mensagem || err.message || 'Erro ao fazer login';
+      setError(mensagem);
+      throw new Error(mensagem);
     }
-  };
+  }, []);
 
-  const logout = () => {
-    localStorage.removeItem('garcomUser');
+  const updateUser = useCallback((updatedFields) => {
+    setCurrentUser((prev) => {
+      const next = { ...(prev || {}), ...updatedFields };
+      localStorage.setItem('garcomUser', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const logout = useCallback(() => {
     localStorage.removeItem('garcomToken');
-    delete api.defaults.headers.common['x-auth-token'];
+    localStorage.removeItem('garcomUser');
     setCurrentUser(null);
-  };
+  }, []);
 
-  const value = {
-    currentUser,
-    login,
-    logout,
-    error
-  };
+  const value = useMemo(
+    () => ({
+      currentUser,
+      loading,
+      login,
+      logout,
+      updateUser,
+      error
+    }),
+    [currentUser, loading, login, logout, updateUser, error]
+  );
 
   return (
     <AuthContext.Provider value={value}>
-      {!loading && children}
+      {children}
     </AuthContext.Provider>
   );
 }

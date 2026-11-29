@@ -1,20 +1,22 @@
+const path = require('path');
 const { createClient } = require('@supabase/supabase-js');
-require('dotenv').config();
+require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
 // Configuração do cliente Supabase
-// Usa a Service Role Key para bypassar RLS (o backend controla autenticação via JWT próprio)
-const supabaseUrl = process.env.SUPABASE_URL || process.env.REACT_APP_SUPABASE_URL;
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY || process.env.REACT_APP_SUPABASE_ANON_KEY;
+// Usa exclusivamente a Service Role Key no backend (bypassa RLS; autenticação/RBAC são controlados via JWT no Express)
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY;
 
 if (!supabaseUrl || !supabaseServiceKey) {
-  console.error('Erro: Variáveis de ambiente do Supabase não configuradas!');
-  console.error('SUPABASE_URL:', supabaseUrl ? 'OK' : 'FALTANDO');
-  console.error('SUPABASE_SERVICE_KEY:', supabaseServiceKey ? 'OK' : 'FALTANDO');
+  console.error('Erro crítico: SUPABASE_URL ou SUPABASE_SERVICE_KEY não configurados em backend/.env');
   process.exit(1);
 }
 
-// Cliente Supabase para uso no backend (com service role para bypassar RLS)
-const supabase = createClient(supabaseUrl, supabaseServiceKey);
+const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false
+  }
+});
 
 module.exports = supabase;
-

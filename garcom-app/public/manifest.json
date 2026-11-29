@@ -1,0 +1,20 @@
+{
+  "short_name": "Brasa Garçom",
+  "name": "Brasa Gourmet — App do Garçom",
+  "description": "Aplicativo portátil para atendimento de mesas e pedidos da Hamburgueria Brasa Gourmet",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#1C1917",
+  "background_color": "#FAF7F2",
+  "lang": "pt-BR"
+}

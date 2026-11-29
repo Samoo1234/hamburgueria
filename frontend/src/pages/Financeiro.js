@@ -153,10 +153,13 @@ function Financeiro() {
 
     const fetchFluxoCaixa = async () => {
         try {
+            const inicioStr = toLocalDateStr(dataInicio);
+            const fimStr = toLocalDateStr(dataFim);
+            if (!inicioStr || !fimStr) return;
             const response = await api.get('/api/financeiro/fluxo-caixa', {
                 params: {
-                    data_inicio: dataInicio.toISOString().split('T')[0],
-                    data_fim: dataFim.toISOString().split('T')[0]
+                    data_inicio: inicioStr,
+                    data_fim: fimStr
                 }
             });
             setFluxoCaixa(response.data);
@@ -219,7 +222,7 @@ function Financeiro() {
             const dados = {
                 ...novaContaPagar,
                 valor: parseFloat(novaContaPagar.valor),
-                data_vencimento: novaContaPagar.data_vencimento.toISOString().split('T')[0]
+                data_vencimento: toLocalDateStr(novaContaPagar.data_vencimento)
             };
 
             if (contaPagarEdit) {
@@ -256,7 +259,7 @@ function Financeiro() {
             const dados = {
                 ...novaContaReceber,
                 valor: parseFloat(novaContaReceber.valor),
-                data_vencimento: novaContaReceber.data_vencimento.toISOString().split('T')[0]
+                data_vencimento: toLocalDateStr(novaContaReceber.data_vencimento)
             };
 
             if (contaReceberEdit) {
@@ -310,13 +313,24 @@ function Financeiro() {
         }
     };
 
+    const toLocalDateStr = (d) => {
+        if (!d || Number.isNaN(new Date(d).getTime())) return '';
+        const dt = new Date(d);
+        return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    };
+
     const formatarValor = (valor) => {
-        return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valor || 0);
+        return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(valor) || 0);
     };
 
     const formatarData = (data) => {
         if (!data) return '-';
-        return new Date(data).toLocaleDateString('pt-BR');
+        if (typeof data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data)) {
+            const [y, m, day] = data.split('-');
+            return `${day}/${m}/${y}`;
+        }
+        const dt = new Date(data);
+        return Number.isNaN(dt.getTime()) ? '-' : dt.toLocaleDateString('pt-BR');
     };
 
     const getStatusChip = (status) => {

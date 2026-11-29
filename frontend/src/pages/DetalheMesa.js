@@ -138,14 +138,14 @@ function DetalheMesa() {
       return;
     }
 
-    const formaObj = formasPagamento.find(f => f.id === formaPagamentoSelecionada);
-    
-    const novoPagamento = {
-      id: Date.now(),
-      forma_pagamento_id: formaPagamentoSelecionada,
-      nomeFormaPagamento: formaObj.nome,
-      valor: valor
-    };
+  const formaObj = formasPagamento.find((f) => f.id === formaPagamentoSelecionada);
+
+  const novoPagamento = {
+    id: Date.now(),
+    forma_pagamento_id: formaPagamentoSelecionada,
+    nomeFormaPagamento: formaObj?.nome || 'Forma de Pagamento',
+    valor: valor
+  };
 
     setPagamentosAdicionados([...pagamentosAdicionados, novoPagamento]);
     setFormaPagamentoSelecionada('');
@@ -188,10 +188,14 @@ function DetalheMesa() {
       }
 
       setFecharContaDialogOpen(false);
-      const formasTexto = response.data.pagamentos.map(p => `${p.formaPagamento}: R$ ${p.valor.toFixed(2)}`).join(', ');
+      const pagamentosResp = Array.isArray(response.data?.pagamentos) ? response.data.pagamentos : [];
+      const formasTexto = pagamentosResp
+        .map((p) => `${p.formaPagamento}: R$ ${(parseFloat(p.valor) || 0).toFixed(2)}`)
+        .join(', ');
+      const totalResp = parseFloat(response.data?.valorTotal) || valorTotalConta;
       setSnackbar({
         open: true,
-        message: `Conta fechada! Total: R$ ${response.data.valorTotal?.toFixed(2)} [${formasTexto}]`,
+        message: `Conta fechada! Total: R$ ${totalResp.toFixed(2)}${formasTexto ? ` [${formasTexto}]` : ''}`,
         severity: 'success'
       });
 

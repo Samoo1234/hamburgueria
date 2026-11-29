@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  Box, Typography, Paper, Button, Grid, TextField, Divider,
+  Container, Box, Typography, Paper, Button, Grid, TextField, Divider,
   List, ListItem, ListItemText, IconButton, CircularProgress,
   Alert, Tabs, Tab, Card, CardContent, CardMedia, CardActions,
   Dialog, DialogTitle, DialogContent, DialogActions, InputAdornment, Chip
@@ -32,6 +32,7 @@ function NovoPedido() {
   const [itemObservacoes, setItemObservacoes] = useState('');
   const [itemQuantidade, setItemQuantidade] = useState(1);
   const [busca, setBusca] = useState('');
+  const [saving, setSaving] = useState(false);
   
   const { id } = useParams();
   const { currentUser } = useAuth();
@@ -79,16 +80,17 @@ function NovoPedido() {
   };
   
   const handleConfirmAddItem = () => {
+    const precoUnit = parseFloat(currentItem?.preco) || 0;
     const novoItem = {
-      id: Date.now(), // ID temporário
+      id: `${Date.now()}-${Math.random()}`,
       produto: currentItem,
       produto_id: currentItem.id,
       quantidade: itemQuantidade,
-      preco_unitario: currentItem.preco,
+      preco_unitario: precoUnit,
       observacoes: itemObservacoes,
-      subtotal: currentItem.preco * itemQuantidade
+      subtotal: precoUnit * itemQuantidade
     };
-    
+
     setItensPedido([...itensPedido, novoItem]);
     setDialogOpen(false);
   };
@@ -112,16 +114,19 @@ function NovoPedido() {
   };
   
   const handleSalvarPedido = async () => {
+    if (saving) return;
     if (itensPedido.length === 0) {
       setError('Adicione pelo menos um item ao pedido');
       return;
     }
-    
+
     try {
+      setSaving(true);
+      setError('');
       const pedidoData = {
         tipo: 'presencial',
         mesa: id,
-        itens: itensPedido.map(item => ({
+        itens: itensPedido.map((item) => ({
           produto: item.produto_id,
           quantidade: item.quantidade,
           observacoes: item.observacoes,
@@ -129,21 +134,26 @@ function NovoPedido() {
         })),
         observacoes
       };
-      
+
       await api.post('/api/pedidos', pedidoData);
-      
-      // Atualizar status da mesa se necessário
-      if (mesa.status === 'livre' || mesa.status === 'reservada') {
-        await api.patch(`/api/mesas/${id}/status`, {
-          status: 'ocupada',
-          garcomId: currentUser.id
-        });
+
+      if (mesa && (mesa.status === 'livre' || mesa.status === 'reservada')) {
+        try {
+          await api.patch(`/api/mesas/${id}/status`, {
+            status: 'ocupada',
+            garcomId: currentUser?.id
+          });
+        } catch (mesaErr) {
+          console.warn('Pedido salvo, mas falha ao atualizar status da mesa:', mesaErr);
+        }
       }
-      
+
       navigate(`/mesas/${id}`);
     } catch (err) {
       console.error('Erro ao salvar pedido:', err);
-      setError('Não foi possível salvar o pedido. Tente novamente.');
+      setError(err.response?.data?.mensagem || 'Não foi possível salvar o pedido. Tente novamente.');
+    } finally {
+      setSaving(false);
     }
   };
   
@@ -186,7 +196,7 @@ function NovoPedido() {
   }
   
   return (
-    <Box>
+    <Container maxWidth="xl" sx={{ py: 3.5 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', mb: 3 }}>
         <Button
           startIcon={<ArrowBackIcon />}
@@ -245,9 +255,9 @@ function NovoPedido() {
                   const atendeCategoria = tabValue === 0 || produto.categoria === categorias[tabValue - 1];
                   const termo = busca.toLowerCase();
                   const atendeBusca = termo === '' || 
-                    produto.nome.toLowerCase().includes(termo) || 
-                    produto.descricao.toLowerCase().includes(termo) ||
-                    (produto.ingredientes && produto.ingredientes.some(ing => ing.toLowerCase().includes(termo)));
+                    (produto.nome || '').toLowerCase().includes(termo) || 
+                    (produto.descricao || '').toLowerCase().includes(termo) ||
+                    (Array.isArray(produto.ingredientes) && produto.ingredientes.some((ing) => String(ing).toLowerCase().includes(termo)));
                   return atendeCategoria && atendeBusca;
                 })
                 .map((produto) => (
@@ -442,9 +452,9 @@ function NovoPedido() {
               size="large"
               startIcon={<SaveIcon />}
               onClick={handleSalvarPedido}
-              disabled={itensPedido.length === 0}
+              disabled={itensPedido.length === 0 || saving}
             >
-              Salvar Pedido
+              {saving ? 'Salvando...' : 'Salvar Pedido'}
             </Button>
           </Paper>
         </Grid>
@@ -501,7 +511,7 @@ function NovoPedido() {
               />
               
               <Typography variant="h6" color="primary" sx={{ mt: 2 }}>
-                Total: R$ {(currentItem.preco * itemQuantidade).toFixed(2)}
+                Total: R$ {((parseFloat(currentItem.preco) || 0) * itemQuantidade).toFixed(2)}
               </Typography>
             </>
           )}
@@ -513,7 +523,7 @@ function NovoPedido() {
           </Button>
         </DialogActions>
       </Dialog>
-    </Box>
+    </Container>
   );
 }
 

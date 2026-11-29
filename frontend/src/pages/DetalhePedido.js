@@ -1,18 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  Box, Typography, Paper, Button, Grid, Chip, Divider,
-  List, ListItem, ListItemText, CircularProgress, Alert,
-  Dialog, DialogTitle, DialogContent, DialogActions,
-  Stepper, Step, StepLabel
+  Container, Box, Typography, Paper, Button, Grid, Chip, Divider,
+  List, CircularProgress, Alert, Dialog, DialogTitle, DialogContent,
+  DialogActions, Stepper, Step, StepLabel
 } from '@mui/material';
 import {
-  RestaurantMenu as RestaurantMenuIcon,
-  AccessTime as AccessTimeIcon,
-  Person as PersonIcon,
   ArrowBack as ArrowBackIcon,
-  Check as CheckIcon,
-  Cancel as CancelIcon,
   Print as PrintIcon
 } from '@mui/icons-material';
 import api from '../services/api';
@@ -25,390 +19,284 @@ function DetalhePedido() {
   const [error, setError] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogAction, setDialogAction] = useState('');
-  
+
   const { id } = useParams();
   const { currentUser } = useAuth();
   const navigate = useNavigate();
-  
-  useEffect(() => {
-    fetchPedido();
-    
-    // Atualizar a cada 30 segundos
-    const interval = setInterval(fetchPedido, 30000);
-    
-    return () => clearInterval(interval);
-  }, [id]);
-  
-  const fetchPedido = async () => {
+
+  const userRole = currentUser?.cargo || currentUser?.role;
+
+  const fetchPedido = useCallback(async (isInitial = false) => {
     try {
-      setLoading(true);
+      if (isInitial) setLoading(true);
       const response = await api.get(`/api/pedidos/${id}`);
       setPedido(response.data);
       setError('');
     } catch (err) {
       console.error('Erro ao buscar detalhes do pedido:', err);
-      setError('Não foi possível carregar os detalhes do pedido. Tente novamente.');
+      setError('Não foi possível carregar os detalhes do pedido.');
     } finally {
-      setLoading(false);
+      if (isInitial) setLoading(false);
     }
-  };
-  
+  }, [id]);
+
+  useEffect(() => {
+    fetchPedido(true);
+    const interval = setInterval(() => fetchPedido(false), 30000);
+    return () => clearInterval(interval);
+  }, [fetchPedido]);
+
   const handleStatusChange = (novoStatus) => {
     setDialogAction(novoStatus);
     setDialogOpen(true);
   };
-  
+
   const confirmarAcao = async () => {
     try {
-      await api.patch(`/api/pedidos/${id}/status`, {
-        status: dialogAction
-      });
-      
+      await api.patch(`/api/pedidos/${id}/status`, { status: dialogAction });
       setDialogOpen(false);
-      fetchPedido();
+      fetchPedido(false);
     } catch (err) {
-      console.error('Erro ao atualizar status do pedido:', err);
-      setError('Não foi possível atualizar o status do pedido. Tente novamente.');
+      setError(err.response?.data?.mensagem || 'Não foi possível atualizar o status do pedido.');
       setDialogOpen(false);
     }
   };
-  
-  const getStatusColor = (status) => {
-    const statusColors = {
-      pendente: 'warning',
-      em_preparo: 'info',
-      pronto: 'success',
-      entregue: 'default',
-      cancelado: 'error'
-    };
-    return statusColors[status] || 'default';
-  };
-  
-  const getStatusText = (status) => {
-    const statusTexts = {
-      pendente: 'Pendente',
-      em_preparo: 'Em Preparo',
-      pronto: 'Pronto',
-      entregue: 'Entregue',
-      cancelado: 'Cancelado'
-    };
-    return statusTexts[status] || status;
-  };
-  
-  const getStatusIndex = (status) => {
-    const statusIndices = {
-      pendente: 0,
-      em_preparo: 1,
-      pronto: 2,
-      entregue: 3
-    };
-    return statusIndices[status] !== undefined ? statusIndices[status] : -1;
-  };
-  
+
+  const getStatusColor = (status) => ({
+    pendente: 'warning',
+    em_preparo: 'info',
+    pronto: 'success',
+    entregue: 'default',
+    pago: 'success',
+    cancelado: 'error'
+  }[status] || 'default');
+
+  const getStatusText = (status) => ({
+    pendente: 'Pendente',
+    em_preparo: 'Em Preparo',
+    pronto: 'Pronto',
+    entregue: 'Entregue',
+    pago: 'Pago',
+    cancelado: 'Cancelado'
+  }[status] || status);
+
+  const getStatusIndex = (status) => ({
+    pendente: 0,
+    em_preparo: 1,
+    pronto: 2,
+    entregue: 3,
+    pago: 4
+  }[status] ?? -1);
+
   const formatarData = (dataString) => {
-    const data = new Date(dataString);
-    return data.toLocaleString('pt-BR');
+    if (!dataString) return 'N/A';
+    const d = new Date(dataString);
+    return Number.isNaN(d.getTime()) ? 'N/A' : d.toLocaleString('pt-BR');
   };
-  
+
   const calcularTempoDecorrido = (dataString) => {
     const data = new Date(dataString);
-    const agora = new Date();
-    
-    const diffMs = agora - data;
-    const diffMins = Math.floor(diffMs / 60000);
-    
-    if (diffMins < 60) {
-      return `${diffMins} minutos`;
-    } else {
-      const diffHrs = Math.floor(diffMins / 60);
-      const mins = diffMins % 60;
-      return `${diffHrs}h ${mins}min`;
-    }
+    if (Number.isNaN(data.getTime())) return 'N/A';
+    const diffMins = Math.max(0, Math.floor((Date.now() - data.getTime()) / 60000));
+    if (diffMins < 60) return `${diffMins} minutos`;
+    return `${Math.floor(diffMins / 60)}h ${diffMins % 60}min`;
   };
-  
+
   const podeAvancarStatus = (statusAtual) => {
-    if (!currentUser) return false;
-    
+    if (!userRole) return false;
     const permissoesStatus = {
       pendente: ['admin', 'gerente', 'cozinheiro'],
       em_preparo: ['admin', 'gerente', 'cozinheiro'],
-      pronto: ['admin', 'gerente', 'garcom']
+      pronto: ['admin', 'gerente', 'garcom', 'caixa']
     };
-    
-    return permissoesStatus[statusAtual] && permissoesStatus[statusAtual].includes(currentUser.role);
+    return Boolean(permissoesStatus[statusAtual]?.includes(userRole));
   };
-  
+
   const podeCancelar = () => {
-    if (!currentUser || !pedido) return false;
-    
-    // Apenas admin e gerente podem cancelar pedidos em qualquer status
-    if (['admin', 'gerente'].includes(currentUser.role)) return true;
-    
-    // Garçons só podem cancelar pedidos pendentes
-    if (currentUser.role === 'garcom' && pedido.status === 'pendente') return true;
-    
+    if (!userRole || !pedido) return false;
+    if (['admin', 'gerente'].includes(userRole)) return true;
+    if (userRole === 'garcom' && pedido.status === 'pendente') return true;
     return false;
   };
-  
+
   if (loading && !pedido) {
     return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'center', mt: 8 }}>
         <CircularProgress />
       </Box>
     );
   }
-  
+
   if (!pedido) {
     return (
-      <Box>
+      <Container maxWidth="md" sx={{ py: 4 }}>
         <Alert severity="error">Pedido não encontrado</Alert>
-        <Button
-          startIcon={<ArrowBackIcon />}
-          onClick={() => navigate('/pedidos')}
-          sx={{ mt: 2 }}
-        >
+        <Button startIcon={<ArrowBackIcon />} onClick={() => navigate('/pedidos')} sx={{ mt: 2 }}>
           Voltar para Pedidos
         </Button>
-      </Box>
+      </Container>
     );
   }
-  
+
   return (
-    <Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', mb: 3 }}>
-        <Button
-          startIcon={<ArrowBackIcon />}
-          onClick={() => navigate('/pedidos')}
-          sx={{ mr: 2 }}
-        >
+    <Container maxWidth="xl" sx={{ py: 3.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 3 }}>
+        <Button startIcon={<ArrowBackIcon />} onClick={() => navigate('/pedidos')}>
           Voltar
         </Button>
-        
         <Typography variant="h4">Pedido #{pedido.codigo}</Typography>
-        
-        <Chip
-          label={getStatusText(pedido.status)}
-          color={getStatusColor(pedido.status)}
-          sx={{ ml: 2 }}
-        />
+        <Chip label={getStatusText(pedido.status)} color={getStatusColor(pedido.status)} />
       </Box>
-      
+
       {error && (
-        <Alert severity="error" sx={{ mb: 2 }}>
+        <Alert severity="error" sx={{ mb: 2.5 }}>
           {error}
         </Alert>
       )}
-      
+
       {pedido.status !== 'cancelado' && (
-        <Paper sx={{ p: 2, mb: 3 }}>
-          <Stepper activeStep={getStatusIndex(pedido.status)}>
-            <Step>
-              <StepLabel>Pendente</StepLabel>
-            </Step>
-            <Step>
-              <StepLabel>Em Preparo</StepLabel>
-            </Step>
-            <Step>
-              <StepLabel>Pronto</StepLabel>
-            </Step>
-            <Step>
-              <StepLabel>Entregue</StepLabel>
-            </Step>
+        <Paper sx={{ p: 2.5, mb: 3, borderRadius: 3 }}>
+          <Stepper activeStep={getStatusIndex(pedido.status)} alternativeLabel>
+            <Step><StepLabel>Pendente</StepLabel></Step>
+            <Step><StepLabel>Em Preparo</StepLabel></Step>
+            <Step><StepLabel>Pronto</StepLabel></Step>
+            <Step><StepLabel>Entregue</StepLabel></Step>
           </Stepper>
         </Paper>
       )}
-      
+
       <Grid container spacing={3}>
         <Grid item xs={12} md={4}>
-          <Paper sx={{ p: 3 }}>
-            <Typography variant="h6" gutterBottom>
-              Informações do Pedido
-            </Typography>
-            
+          <Paper sx={{ p: 3, borderRadius: 3 }}>
+            <Typography variant="h6" gutterBottom>Informações do Pedido</Typography>
             <Divider sx={{ mb: 2 }} />
-            
+
             <Box sx={{ mb: 2 }}>
-              <Typography variant="body2" color="text.secondary">
-                Mesa
-              </Typography>
-              <Typography variant="body1">
-                Mesa {pedido.mesa.numero}
+              <Typography variant="caption" color="text.secondary">Origem</Typography>
+              <Typography variant="body1" fontWeight={600}>
+                {pedido.mesa?.numero ? `Mesa ${pedido.mesa.numero}` : 'Delivery / Balcão'}
               </Typography>
             </Box>
-            
+
             <Box sx={{ mb: 2 }}>
-              <Typography variant="body2" color="text.secondary">
-                Garçom
-              </Typography>
-              <Typography variant="body1">
-                {pedido.garcom ? pedido.garcom.nome : 'Não atribuído'}
-              </Typography>
+              <Typography variant="caption" color="text.secondary">Garçom</Typography>
+              <Typography variant="body1">{pedido.garcom?.nome || 'Não atribuído'}</Typography>
             </Box>
-            
+
             <Box sx={{ mb: 2 }}>
-              <Typography variant="body2" color="text.secondary">
-                Data e Hora
-              </Typography>
-              <Typography variant="body1">
-                {formatarData(pedido.created_at)}
-              </Typography>
+              <Typography variant="caption" color="text.secondary">Data e Hora</Typography>
+              <Typography variant="body1">{formatarData(pedido.created_at)}</Typography>
             </Box>
-            
+
             <Box sx={{ mb: 2 }}>
-              <Typography variant="body2" color="text.secondary">
-                Tempo Decorrido
-              </Typography>
-              <Typography variant="body1">
-                {calcularTempoDecorrido(pedido.created_at)}
-              </Typography>
+              <Typography variant="caption" color="text.secondary">Tempo Decorrido</Typography>
+              <Typography variant="body1">{calcularTempoDecorrido(pedido.created_at)}</Typography>
             </Box>
-            
+
             {pedido.observacoes && (
               <Box sx={{ mb: 2 }}>
-                <Typography variant="body2" color="text.secondary">
-                  Observações
-                </Typography>
-                <Typography variant="body1">
-                  {pedido.observacoes}
-                </Typography>
+                <Typography variant="caption" color="text.secondary">Observações</Typography>
+                <Typography variant="body1">{pedido.observacoes}</Typography>
               </Box>
             )}
-            
-            <Box sx={{ mt: 3 }}>
+
+            <Box sx={{ mt: 3, display: 'flex', flexDirection: 'column', gap: 1 }}>
               {pedido.status === 'pendente' && podeAvancarStatus('pendente') && (
-                <Button
-                  variant="contained"
-                  color="primary"
-                  fullWidth
-                  sx={{ mb: 1 }}
-                  onClick={() => handleStatusChange('em_preparo')}
-                >
+                <Button variant="contained" fullWidth onClick={() => handleStatusChange('em_preparo')}>
                   Iniciar Preparo
                 </Button>
               )}
-              
               {pedido.status === 'em_preparo' && podeAvancarStatus('em_preparo') && (
-                <Button
-                  variant="contained"
-                  color="primary"
-                  fullWidth
-                  sx={{ mb: 1 }}
-                  onClick={() => handleStatusChange('pronto')}
-                >
+                <Button variant="contained" color="success" fullWidth onClick={() => handleStatusChange('pronto')}>
                   Marcar como Pronto
                 </Button>
               )}
-              
               {pedido.status === 'pronto' && podeAvancarStatus('pronto') && (
-                <Button
-                  variant="contained"
-                  color="primary"
-                  fullWidth
-                  sx={{ mb: 1 }}
-                  onClick={() => handleStatusChange('entregue')}
-                >
+                <Button variant="contained" fullWidth onClick={() => handleStatusChange('entregue')}>
                   Confirmar Entrega
                 </Button>
               )}
-              
-              {pedido.status !== 'entregue' && pedido.status !== 'cancelado' && podeCancelar() && (
-                <Button
-                  variant="outlined"
-                  color="error"
-                  fullWidth
-                  onClick={() => handleStatusChange('cancelado')}
-                >
+              {!['entregue', 'pago', 'cancelado'].includes(pedido.status) && podeCancelar() && (
+                <Button variant="outlined" color="error" fullWidth onClick={() => handleStatusChange('cancelado')}>
                   Cancelar Pedido
                 </Button>
               )}
             </Box>
-            
-            <Divider sx={{ my: 2 }} />
+
+            <Divider sx={{ my: 2.5 }} />
             <Typography variant="subtitle2" color="text.secondary" gutterBottom>
-              Impressão (80mm)
+              Impressão Térmica (80mm)
             </Typography>
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-              <Button
-                variant="outlined"
-                color="primary"
-                fullWidth
-                startIcon={<PrintIcon />}
-                onClick={() => imprimirCupomCozinha(pedido)}
-              >
+              <Button variant="outlined" fullWidth startIcon={<PrintIcon />} onClick={() => imprimirCupomCozinha(pedido)}>
                 Imprimir Cozinha
               </Button>
-              <Button
-                variant="outlined"
-                color="secondary"
-                fullWidth
-                startIcon={<PrintIcon />}
-                onClick={() => imprimirContaPedido(pedido)}
-              >
+              <Button variant="outlined" color="secondary" fullWidth startIcon={<PrintIcon />} onClick={() => imprimirContaPedido(pedido)}>
                 Imprimir Conta
               </Button>
             </Box>
           </Paper>
         </Grid>
-        
+
         <Grid item xs={12} md={8}>
-          <Paper sx={{ p: 3 }}>
-            <Typography variant="h6" gutterBottom>
-              Itens do Pedido
-            </Typography>
-            
+          <Paper sx={{ p: 3, borderRadius: 3 }}>
+            <Typography variant="h6" gutterBottom>Itens do Pedido</Typography>
             <Divider sx={{ mb: 2 }} />
-            
+
             <List>
-              {pedido.itens.map((item) => (
-                <Paper
-                  key={item.id}
-                  variant="outlined"
-                  sx={{ mb: 2, p: 2 }}
-                >
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Typography variant="subtitle1">
-                      {item.quantidade}x {item.produto.nome}
+              {(pedido.itens || []).map((item) => {
+                const unit = parseFloat(item.preco_unitario) || 0;
+                const qtd = Number(item.quantidade) || 1;
+                const adds = Array.isArray(item.adicionais)
+                  ? item.adicionais.reduce((s, a) => s + (parseFloat(a.preco) || 0), 0)
+                  : 0;
+                const totalItem = qtd * (unit + adds);
+                return (
+                  <Paper key={item.id} variant="outlined" sx={{ mb: 1.5, p: 2, borderRadius: 2.5 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Typography variant="subtitle1" fontWeight={700}>
+                        {qtd}x {item.produto?.nome || 'Produto'}
+                      </Typography>
+                      <Typography variant="subtitle1" fontWeight={800} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        R$ {totalItem.toFixed(2)}
+                      </Typography>
+                    </Box>
+
+                    <Typography variant="body2" color="text.secondary">
+                      Preço unitário: R$ {unit.toFixed(2)}
                     </Typography>
-                    <Typography variant="subtitle1">
-                      R$ {(parseFloat(item.preco_unitario) * item.quantidade).toFixed(2)}
-                    </Typography>
-                  </Box>
-                  
-                  <Typography variant="body2" color="text.secondary">
-                    Preço unitário: R$ {parseFloat(item.preco_unitario).toFixed(2)}
-                  </Typography>
-                  
-                  {item.observacoes && (
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                      Obs: {item.observacoes}
-                    </Typography>
-                  )}
-                </Paper>
-              ))}
+
+                    {Array.isArray(item.adicionais) && item.adicionais.length > 0 && (
+                      <Typography variant="caption" color="primary.dark" display="block" sx={{ mt: 0.5 }}>
+                        Adicionais: {item.adicionais.map((a) => `${a.nome} (+R$ ${(parseFloat(a.preco) || 0).toFixed(2)})`).join(', ')}
+                      </Typography>
+                    )}
+
+                    {item.observacoes && (
+                      <Typography variant="body2" color="warning.dark" sx={{ mt: 0.8 }}>
+                        Obs: {item.observacoes}
+                      </Typography>
+                    )}
+                  </Paper>
+                );
+              })}
             </List>
-            
+
             <Divider sx={{ my: 2 }} />
-            
+
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Typography variant="h6">
-                Valor Total
-              </Typography>
-              <Typography variant="h6" color="primary">
-                R$ {parseFloat(pedido.valor_total).toFixed(2)}
+              <Typography variant="h6">Valor Total</Typography>
+              <Typography variant="h5" color="primary" fontWeight={800} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                R$ {(parseFloat(pedido.valor_total) || 0).toFixed(2)}
               </Typography>
             </Box>
           </Paper>
         </Grid>
       </Grid>
-      
-      <Dialog
-        open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
-      >
+
+      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)}>
         <DialogTitle>
-          {dialogAction === 'cancelado'
-            ? 'Confirmar Cancelamento'
-            : 'Confirmar Alteração de Status'}
+          {dialogAction === 'cancelado' ? 'Confirmar Cancelamento' : 'Confirmar Alteração de Status'}
         </DialogTitle>
         <DialogContent>
           <Typography>
@@ -419,12 +307,10 @@ function DetalhePedido() {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDialogOpen(false)}>Cancelar</Button>
-          <Button onClick={confirmarAcao} variant="contained" color="primary">
-            Confirmar
-          </Button>
+          <Button onClick={confirmarAcao} variant="contained">Confirmar</Button>
         </DialogActions>
       </Dialog>
-    </Box>
+    </Container>
   );
 }
 

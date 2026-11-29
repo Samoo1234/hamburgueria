@@ -52,10 +52,10 @@ function NovoPedido() {
         const produtosResponse = await api.get('/api/produtos', {
           params: { disponivel: true }
         });
-        setProdutos(produtosResponse.data);
-
-        // Extrair categorias únicas dos produtos
-        const categoriasUnicas = [...new Set(produtosResponse.data.map(p => p.categoria))];
+        // Extrair categorias únicas válidas dos produtos
+        const lista = Array.isArray(produtosResponse.data) ? produtosResponse.data : [];
+        setProdutos(lista);
+        const categoriasUnicas = [...new Set(lista.map((p) => p.categoria).filter(Boolean))];
         setCategorias(categoriasUnicas);
 
         if (categoriasUnicas.length > 0) {
@@ -125,8 +125,8 @@ function NovoPedido() {
   };
 
   const calcularPrecoItem = (produto, qtd, adicionaisItem) => {
-    const precoBase = produto.preco * qtd;
-    const precoAdicionais = adicionaisItem.reduce((total, adicional) => total + adicional.preco, 0) * qtd;
+    const precoBase = (parseFloat(produto?.preco) || 0) * qtd;
+    const precoAdicionais = (adicionaisItem || []).reduce((total, adicional) => total + (parseFloat(adicional.preco) || 0), 0) * qtd;
     return precoBase + precoAdicionais;
   };
 
@@ -159,9 +159,10 @@ function NovoPedido() {
       await api.post('/api/pedidos', pedidoData);
 
       // Atualizar status da mesa se necessário
-      if (mesa.status !== 'em_atendimento') {
+      if (mesa && mesa.status !== 'em_atendimento') {
         await api.patch(`/api/mesas/${mesaId}/status`, {
-          status: 'em_atendimento'
+          status: 'em_atendimento',
+          garcomId: currentUser?.id
         });
       }
 
@@ -237,8 +238,8 @@ function NovoPedido() {
                       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
                         {produto.descricao}
                       </Typography>
-                      <Typography variant="h6" color="primary">
-                        R$ {produto.preco.toFixed(2)}
+                      <Typography variant="h6" color="primary" fontWeight={800}>
+                        R$ {(parseFloat(produto.preco) || 0).toFixed(2)}
                       </Typography>
                     </CardContent>
                   </CardActionArea>
@@ -271,7 +272,7 @@ function NovoPedido() {
                         secondary={
                           <>
                             <Typography variant="body2" component="span">
-                              {item.quantidade}x R$ {item.produto.preco.toFixed(2)}
+                              {item.quantidade}x R$ {(parseFloat(item.produto?.preco) || 0).toFixed(2)}
                             </Typography>
                             {item.adicionais.length > 0 && (
                               <Typography variant="body2" component="div" sx={{ mt: 0.5 }}>
@@ -335,8 +336,8 @@ function NovoPedido() {
                 {produtoSelecionado.descricao}
               </Typography>
 
-              <Typography variant="h6" color="primary" gutterBottom sx={{ mt: 2 }}>
-                R$ {produtoSelecionado.preco.toFixed(2)}
+              <Typography variant="h6" color="primary" fontWeight={800} gutterBottom sx={{ mt: 2 }}>
+                R$ {(parseFloat(produtoSelecionado.preco) || 0).toFixed(2)}
               </Typography>
 
               <Box sx={{ display: 'flex', alignItems: 'center', mt: 2, mb: 3 }}>

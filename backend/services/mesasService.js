@@ -1,161 +1,155 @@
 const supabase = require('../config/supabase');
 
-/**
- * Serviço para gerenciamento de mesas usando Supabase
- */
+const VALID_STATUS = ['livre', 'ocupada', 'reservada', 'aguardando_atendimento', 'em_atendimento'];
+
+function sanitizeMesaPayload(body) {
+  const payload = {};
+  if (body.numero !== undefined) {
+    const num = parseInt(body.numero, 10);
+    if (!Number.isInteger(num) || num <= 0) {
+      throw new Error('Número da mesa inválido');
+    }
+    payload.numero = num;
+  }
+  if (body.capacidade !== undefined) {
+    const cap = parseInt(body.capacidade, 10);
+    if (!Number.isInteger(cap) || cap <= 0) {
+      throw new Error('Capacidade da mesa inválida');
+    }
+    payload.capacidade = cap;
+  }
+  if (body.status !== undefined) {
+    if (!VALID_STATUS.includes(body.status)) {
+      throw new Error('Status da mesa inválido');
+    }
+    payload.status = body.status;
+  }
+  return payload;
+}
+
 const mesasService = {
-  /**
-   * Obter todas as mesas
-   */
+  VALID_STATUS,
+
   async obterTodas() {
     const { data, error } = await supabase
       .from('mesas')
-      .select(`
-        *,
-        garcom:garcom_id(id, nome)
-      `)
+      .select('*, garcom:garcom_id(id, nome)')
       .order('numero');
-    
+
     if (error) throw error;
-    return data;
+    return data || [];
   },
 
-  /**
-   * Obter mesa por ID
-   */
   async obterPorId(id) {
     const { data, error } = await supabase
       .from('mesas')
-      .select(`
-        *,
-        garcom:garcom_id(id, nome)
-      `)
+      .select('*, garcom:garcom_id(id, nome)')
       .eq('id', id)
-      .single();
-    
+      .maybeSingle();
+
     if (error) throw error;
-    return data;
+    return data || null;
   },
 
-  /**
-   * Obter mesa por número
-   */
-  async obterPorNumero(numero) {
-    const { data, error } = await supabase
-      .from('mesas')
-      .select(`
-        *,
-        garcom:garcom_id(id, nome)
-      `)
-      .eq('numero', numero)
-      .single();
-    
-    if (error) throw error;
-    return data;
-  },
-
-  /**
-   * Criar nova mesa
-   */
   async criar(mesa) {
+    const dados = sanitizeMesaPayload(mesa);
     const { data, error } = await supabase
       .from('mesas')
-      .insert([mesa])
-      .select();
-    
+      .insert([dados])
+      .select('*, garcom:garcom_id(id, nome)')
+      .single();
+
     if (error) throw error;
-    return data[0];
+    return data;
   },
 
-  /**
-   * Atualizar mesa existente
-   */
   async atualizar(id, mesa) {
+    const dados = sanitizeMesaPayload(mesa);
+    dados.updated_at = new Date().toISOString();
     const { data, error } = await supabase
       .from('mesas')
-      .update(mesa)
+      .update(dados)
       .eq('id', id)
-      .select();
-    
+      .select('*, garcom:garcom_id(id, nome)')
+      .maybeSingle();
+
     if (error) throw error;
-    return data[0];
+    return data || null;
   },
 
-  /**
-   * Atualizar status da mesa
-   */
   async atualizarStatus(id, status, garcomId = null) {
-    const updateData = { status };
-    if (garcomId) {
-      updateData.garcom_id = garcomId;
+    if (!VALID_STATUS.includes(status)) {
+      throw new Error('Status da mesa inválido');
     }
 
-    // Se a mesa estiver sendo ocupada, registrar o início do tempo
-    if (status === 'ocupada') {
-      updateData.tempo_ocupacao_inicio = new Date().toISOString();
-      updateData.tempo_ocupacao_fim = null;
+    const mesaAtual = await this.obterPorId(id);
+    if (!mesaAtual) {
+      return null;
     }
-    
-    // Se a mesa estiver sendo liberada, registrar o fim do tempo
-    if (status === 'livre' && (await this.obterPorId(id)).status === 'ocupada') {
-      updateData.tempo_ocupacao_fim = new Date().toISOString();
+
+    const updateData = {
+      status,
+      updated_at: new Date().toISOString()
+    };
+
+    if (status === 'ocupada' || status === 'em_atendimento') {
+      if (!mesaAtual.tempo_ocupacao_inicio || mesaAtual.status === 'livre') {
+        updateData.tempo_ocupacao_inicio = new Date().toISOString();
+      }
+      updateData.tempo_ocupacao_fim = null;
+      if (garcomId) {
+        updateData.garcom_id = garcomId;
+      }
+    } else if (status === 'livre') {
+      updateData.garcom_id = null;
+      if (mesaAtual.status === 'ocupada' || mesaAtual.status === 'em_atendimento') {
+        updateData.tempo_ocupacao_fim = new Date().toISOString();
+      }
+    } else if (garcomId) {
+      updateData.garcom_id = garcomId;
     }
 
     const { data, error } = await supabase
       .from('mesas')
       .update(updateData)
       .eq('id', id)
-      .select();
-    
+      .select('*, garcom:garcom_id(id, nome)')
+      .maybeSingle();
+
     if (error) throw error;
-    return data[0];
+    return data || null;
   },
 
-  /**
-   * Excluir mesa
-   */
   async excluir(id) {
     const { error } = await supabase
       .from('mesas')
       .delete()
       .eq('id', id);
-    
+
     if (error) throw error;
     return { success: true };
   },
 
-  /**
-   * Obter mesas por status
-   */
   async obterPorStatus(status) {
     const { data, error } = await supabase
       .from('mesas')
-      .select(`
-        *,
-        garcom:garcom_id(id, nome)
-      `)
+      .select('*, garcom:garcom_id(id, nome)')
       .eq('status', status)
       .order('numero');
-    
+
     if (error) throw error;
-    return data;
+    return data || [];
   },
 
-  /**
-   * Obter mesas por garçom
-   */
   async obterPorGarcom(garcomId) {
     const { data, error } = await supabase
       .from('mesas')
-      .select(`
-        *,
-        garcom:garcom_id(id, nome)
-      `)
+      .select('*, garcom:garcom_id(id, nome)')
       .eq('garcom_id', garcomId)
       .order('numero');
-    
+
     if (error) throw error;
-    return data;
+    return data || [];
   }
 };
 

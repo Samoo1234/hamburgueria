@@ -3,246 +3,208 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
 
-/**
- * Serviço para gerenciamento de usuários usando Supabase
- */
+const SAFE_USER_COLUMNS = 'id, nome, email, role, cargo, ativo, telefone, data_contratacao, created_at, updated_at';
+const VALID_ROLES = ['admin', 'gerente', 'garcom', 'cozinheiro', 'caixa'];
+
+function getJwtSecret() {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.length < 16) {
+    throw new Error('JWT_SECRET não configurado no servidor');
+  }
+  return secret;
+}
+
 const usuariosService = {
-  /**
-   * Obter todos os usuários
-   */
-  async obterTodos() {
-    const { data, error } = await supabase
+  async obterTodos(filtro = {}) {
+    let query = supabase
       .from('usuarios')
-      .select('*')
+      .select(SAFE_USER_COLUMNS)
       .order('nome');
-    
-    if (error) throw error;
-    return data;
-  },
 
-  /**
-   * Obter usuário por ID
-   */
-  async obterPorId(id) {
-    const { data, error } = await supabase
-      .from('usuarios')
-      .select('*')
-      .eq('id', id)
-      .single();
-    
-    if (error) throw error;
-    return data;
-  },
-
-  /**
-   * Obter usuário por email
-   */
-  async obterPorEmail(email) {
-    console.log('Buscando usuário por email:', email);
-    const { data, error } = await supabase
-      .from('usuarios')
-      .select('*')
-      .eq('email', email)
-      .single();
-    
-    if (error && error.code !== 'PGRST116') {
-      console.error('Erro ao buscar usuário por email:', error);
-      throw error;
+    if (filtro.role && VALID_ROLES.includes(filtro.role)) {
+      query = query.eq('role', filtro.role);
     }
-    
-    console.log('Usuário encontrado:', data);
-    return data;
+    if (filtro.ativo !== undefined) {
+      query = query.eq('ativo', Boolean(filtro.ativo));
+    }
+
+    const { data, error } = await query;
+    if (error) throw error;
+    return data || [];
   },
 
-  /**
-   * Registrar novo usuário
-   */
+  async obterPorId(id, incluirSenha = false) {
+    const { data, error } = await supabase
+      .from('usuarios')
+      .select(incluirSenha ? '*' : SAFE_USER_COLUMNS)
+      .eq('id', id)
+      .maybeSingle();
+
+    if (error) throw error;
+    return data || null;
+  },
+
+  async obterPorEmail(email) {
+    const emailNormalizado = String(email || '').trim().toLowerCase();
+    const { data, error } = await supabase
+      .from('usuarios')
+      .select('*')
+      .eq('email', emailNormalizado)
+      .maybeSingle();
+
+    if (error) throw error;
+    return data || null;
+  },
+
   async registrar(usuario) {
-    // Verificar se o email já existe
-    const usuarioExistente = await this.obterPorEmail(usuario.email);
+    const emailNormalizado = String(usuario.email || '').trim().toLowerCase();
+    if (!emailNormalizado || !usuario.nome || !usuario.senha) {
+      throw new Error('Nome, email e senha são obrigatórios');
+    }
+
+    const role = VALID_ROLES.includes(usuario.role) ? usuario.role : 'garcom';
+
+    const usuarioExistente = await this.obterPorEmail(emailNormalizado);
     if (usuarioExistente) {
       throw new Error('Email já está em uso');
     }
-    
-    // Gerar hash da senha
+
     const salt = await bcrypt.genSalt(10);
-    const senhaHash = await bcrypt.hash(usuario.senha, salt);
-    
-    // Inserir usuário na tabela
+    const senhaHash = await bcrypt.hash(String(usuario.senha), salt);
+
     const novoUsuario = {
       id: uuidv4(),
-      nome: usuario.nome,
-      email: usuario.email,
+      nome: String(usuario.nome).trim(),
+      email: emailNormalizado,
       senha: senhaHash,
-      role: usuario.role || 'garcom',
-      ativo: true,
+      role,
+      cargo: role,
+      ativo: usuario.ativo !== undefined ? Boolean(usuario.ativo) : true,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString()
     };
-    
+
     const { data, error } = await supabase
       .from('usuarios')
       .insert([novoUsuario])
-      .select();
-    
+      .select(SAFE_USER_COLUMNS)
+      .single();
+
     if (error) throw error;
-    
-    // Remover senha do objeto retornado
-    const usuarioRetornado = data[0];
-    delete usuarioRetornado.senha;
-    
-    return usuarioRetornado;
+    return data;
   },
 
-  /**
-   * Login de usuário
-   */
   async login(email, senha) {
-    console.log('Tentando login para:', email);
-    
-    try {
-      // Buscar usuário pelo email
-      const usuario = await this.obterPorEmail(email);
-      
-      if (!usuario) {
-        console.log('Usuário não encontrado');
-        throw new Error('Credenciais inválidas');
-      }
-      
-      console.log('Usuário encontrado, verificando senha');
-      
-      // Verificar se o usuário está ativo
-      if (!usuario.ativo) {
-        console.log('Usuário desativado');
-        throw new Error('Usuário desativado. Contate o administrador.');
-      }
-      
-      // Verificar senha
-      console.log('Comparando senha');
-      const senhaValida = await bcrypt.compare(senha, usuario.senha);
-      console.log('Senha válida?', senhaValida);
-      
-      if (!senhaValida) {
-        console.log('Senha inválida');
-        throw new Error('Credenciais inválidas');
-      }
-      
-      console.log('Gerando token');
-      
-      // Gerar token JWT
-      const token = jwt.sign(
-        { id: usuario.id, email, role: usuario.role },
-        process.env.JWT_SECRET || 'hamburgueria_secret',
-        { expiresIn: process.env.JWT_EXPIRE || '12h' }
-      );
-      
-      console.log('Token gerado com sucesso');
-      
-      // Remover senha do objeto retornado
-      const usuarioRetornado = { ...usuario };
-      delete usuarioRetornado.senha;
-      
-      return {
-        usuario: usuarioRetornado,
-        token
-      };
-    } catch (error) {
-      console.error('Erro no login:', error);
-      throw error;
+    const emailNormalizado = String(email || '').trim().toLowerCase();
+    const usuario = await this.obterPorEmail(emailNormalizado);
+
+    if (!usuario) {
+      const err = new Error('Credenciais inválidas');
+      err.statusCode = 401;
+      throw err;
     }
+
+    // Verificar senha ANTES de checar ativo para evitar enumeração de contas
+    const senhaValida = await bcrypt.compare(String(senha || ''), usuario.senha);
+    if (!senhaValida) {
+      const err = new Error('Credenciais inválidas');
+      err.statusCode = 401;
+      throw err;
+    }
+
+    if (!usuario.ativo) {
+      const err = new Error('Usuário desativado. Contate o administrador.');
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const roleEfetivo = usuario.role || usuario.cargo || 'garcom';
+    const token = jwt.sign(
+      { id: usuario.id, email: usuario.email, role: roleEfetivo },
+      getJwtSecret(),
+      { algorithm: 'HS256', expiresIn: process.env.JWT_EXPIRE || '12h' }
+    );
+
+    const usuarioRetornado = {
+      id: usuario.id,
+      nome: usuario.nome,
+      email: usuario.email,
+      role: roleEfetivo,
+      cargo: roleEfetivo,
+      ativo: usuario.ativo
+    };
+
+    return { usuario: usuarioRetornado, token };
   },
 
-  /**
-   * Atualizar usuário
-   */
   async atualizar(id, usuario) {
     const dadosAtualizacao = {
       updated_at: new Date().toISOString()
     };
-    
-    // Atualizar apenas os campos fornecidos
-    if (usuario.nome) dadosAtualizacao.nome = usuario.nome;
-    if (usuario.email) dadosAtualizacao.email = usuario.email;
-    if (usuario.role) dadosAtualizacao.role = usuario.role;
-    if (usuario.ativo !== undefined) dadosAtualizacao.ativo = usuario.ativo;
-    
-    // Se a senha foi fornecida, atualizar a senha
+
+    if (usuario.nome !== undefined && String(usuario.nome).trim()) {
+      dadosAtualizacao.nome = String(usuario.nome).trim();
+    }
+    if (usuario.email !== undefined && String(usuario.email).trim()) {
+      dadosAtualizacao.email = String(usuario.email).trim().toLowerCase();
+    }
+    if (usuario.role !== undefined && VALID_ROLES.includes(usuario.role)) {
+      dadosAtualizacao.role = usuario.role;
+      dadosAtualizacao.cargo = usuario.role;
+    }
+    if (usuario.ativo !== undefined) {
+      dadosAtualizacao.ativo = Boolean(usuario.ativo);
+    }
     if (usuario.senha) {
       const salt = await bcrypt.genSalt(10);
-      dadosAtualizacao.senha = await bcrypt.hash(usuario.senha, salt);
+      dadosAtualizacao.senha = await bcrypt.hash(String(usuario.senha), salt);
     }
-    
-    // Atualizar dados na tabela de usuários
+
     const { data, error } = await supabase
       .from('usuarios')
       .update(dadosAtualizacao)
       .eq('id', id)
-      .select();
-    
+      .select(SAFE_USER_COLUMNS)
+      .maybeSingle();
+
     if (error) throw error;
-    
-    // Remover senha do objeto retornado
-    const usuarioRetornado = data[0];
-    if (usuarioRetornado) {
-      delete usuarioRetornado.senha;
-    }
-    
-    return usuarioRetornado;
+    return data || null;
   },
 
-  /**
-   * Desativar usuário
-   */
   async desativar(id) {
     const { data, error } = await supabase
       .from('usuarios')
-      .update({ 
+      .update({
         ativo: false,
         updated_at: new Date().toISOString()
       })
       .eq('id', id)
-      .select();
-    
+      .select(SAFE_USER_COLUMNS)
+      .maybeSingle();
+
     if (error) throw error;
-    
-    // Remover senha do objeto retornado
-    const usuarioRetornado = data[0];
-    delete usuarioRetornado.senha;
-    
-    return usuarioRetornado;
+    return data || null;
   },
 
-  /**
-   * Verificar token JWT
-   */
   verificarToken(token) {
     try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'hamburgueria_secret');
+      const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
       return { valido: true, usuario: decoded };
     } catch (error) {
       return { valido: false, error: error.message };
     }
   },
 
-  /**
-   * Obter usuários por cargo
-   */
   async obterPorCargo(cargo) {
     const { data, error } = await supabase
       .from('usuarios')
-      .select('*')
+      .select(SAFE_USER_COLUMNS)
       .eq('role', cargo)
       .eq('ativo', true)
       .order('nome');
-    
+
     if (error) throw error;
-    
-    // Remover senhas dos objetos retornados
-    return data.map(usuario => {
-      const usuarioSemSenha = { ...usuario };
-      delete usuarioSemSenha.senha;
-      return usuarioSemSenha;
-    });
+    return data || [];
   }
 };
 

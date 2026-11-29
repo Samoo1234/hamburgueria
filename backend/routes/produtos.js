@@ -1,25 +1,23 @@
 const express = require('express');
 const router = express.Router();
 const produtosService = require('../services/produtosService');
-
-// Middleware de autenticação
 const auth = require('../middleware/auth');
 
-// Obter todos os produtos
+// Obter todos os produtos (público para /cardapio)
 router.get('/', async (req, res) => {
   try {
     const { categoria, disponivel, destaque } = req.query;
-    let filtro = {};
-    
+    const filtro = {};
+
     if (categoria) filtro.categoria = categoria;
     if (disponivel !== undefined) filtro.disponivel = disponivel === 'true';
     if (destaque !== undefined) filtro.destaque = destaque === 'true';
-    
+
     const produtos = await produtosService.obterTodos(filtro);
-    res.json(produtos);
+    return res.json(produtos);
   } catch (error) {
-    console.error('Erro ao buscar produtos:', error);
-    res.status(500).json({ mensagem: 'Erro ao buscar produtos', error: error.message });
+    console.error('Erro ao buscar produtos:', error.message);
+    return res.status(500).json({ mensagem: 'Erro ao buscar produtos' });
   }
 });
 
@@ -27,10 +25,10 @@ router.get('/', async (req, res) => {
 router.get('/categoria/:categoria', async (req, res) => {
   try {
     const produtos = await produtosService.obterPorCategoria(req.params.categoria);
-    res.json(produtos);
+    return res.json(produtos);
   } catch (error) {
-    console.error('Erro ao buscar produtos por categoria:', error);
-    res.status(500).json({ mensagem: 'Erro ao buscar produtos por categoria', error: error.message });
+    console.error('Erro ao buscar produtos por categoria:', error.message);
+    return res.status(500).json({ mensagem: 'Erro ao buscar produtos por categoria' });
   }
 });
 
@@ -38,10 +36,10 @@ router.get('/categoria/:categoria', async (req, res) => {
 router.get('/destaques', async (req, res) => {
   try {
     const produtos = await produtosService.obterDestaques();
-    res.json(produtos);
+    return res.json(produtos);
   } catch (error) {
-    console.error('Erro ao buscar produtos em destaque:', error);
-    res.status(500).json({ mensagem: 'Erro ao buscar produtos em destaque', error: error.message });
+    console.error('Erro ao buscar produtos em destaque:', error.message);
+    return res.status(500).json({ mensagem: 'Erro ao buscar produtos em destaque' });
   }
 });
 
@@ -52,71 +50,74 @@ router.get('/:id', async (req, res) => {
     if (!produto) {
       return res.status(404).json({ mensagem: 'Produto não encontrado' });
     }
-    res.json(produto);
+    return res.json(produto);
   } catch (error) {
-    console.error('Erro ao buscar produto:', error);
-    res.status(500).json({ mensagem: 'Erro ao buscar produto', error: error.message });
+    console.error('Erro ao buscar produto:', error.message);
+    return res.status(500).json({ mensagem: 'Erro ao buscar produto' });
   }
 });
 
-// Criar novo produto (requer autenticação de admin/gerente)
+// Criar novo produto (admin/gerente)
 router.post('/', auth(['admin', 'gerente']), async (req, res) => {
   try {
+    const { nome, preco, categoria } = req.body || {};
+    if (!nome || preco === undefined || !categoria) {
+      return res.status(400).json({ mensagem: 'Nome, preço e categoria são obrigatórios' });
+    }
+
     const produto = await produtosService.criar(req.body);
-    res.status(201).json(produto);
+    return res.status(201).json(produto);
   } catch (error) {
-    console.error('Erro ao criar produto:', error);
-    res.status(500).json({ mensagem: 'Erro ao criar produto', error: error.message });
+    console.error('Erro ao criar produto:', error.message);
+    return res.status(400).json({ mensagem: error.message || 'Erro ao criar produto' });
   }
 });
 
-// Atualizar produto existente (requer autenticação de admin/gerente)
+// Atualizar produto existente (admin/gerente)
 router.put('/:id', auth(['admin', 'gerente']), async (req, res) => {
   try {
-    req.body.updatedAt = Date.now();
     const produto = await produtosService.atualizar(req.params.id, req.body);
     if (!produto) {
       return res.status(404).json({ mensagem: 'Produto não encontrado' });
     }
-    res.json(produto);
+    return res.json(produto);
   } catch (error) {
-    console.error('Erro ao atualizar produto:', error);
-    res.status(500).json({ mensagem: 'Erro ao atualizar produto', error: error.message });
+    console.error('Erro ao atualizar produto:', error.message);
+    return res.status(400).json({ mensagem: error.message || 'Erro ao atualizar produto' });
   }
 });
 
-// Atualizar disponibilidade do produto
+// Atualizar disponibilidade do produto (admin/gerente)
 router.patch('/:id/disponibilidade', auth(['admin', 'gerente']), async (req, res) => {
   try {
-    const { disponivel } = req.body;
+    const { disponivel } = req.body || {};
     if (disponivel === undefined) {
-      return res.status(400).json({ mensagem: 'O campo disponível é obrigatório' });
+      return res.status(400).json({ mensagem: 'O campo disponivel é obrigatório' });
     }
-    
-    const produto = await produtosService.obterPorId(req.params.id);
-    if (!produto) {
+
+    const produtoAtualizado = await produtosService.atualizar(req.params.id, {
+      disponivel: Boolean(disponivel)
+    });
+
+    if (!produtoAtualizado) {
       return res.status(404).json({ mensagem: 'Produto não encontrado' });
     }
-    
-    produto.disponivel = disponivel;
-    produto.updatedAt = Date.now();
-    await produtosService.atualizar(req.params.id, produto);
-    
-    res.json(produto);
+
+    return res.json(produtoAtualizado);
   } catch (error) {
-    console.error('Erro ao atualizar disponibilidade:', error);
-    res.status(500).json({ mensagem: 'Erro ao atualizar disponibilidade', error: error.message });
+    console.error('Erro ao atualizar disponibilidade:', error.message);
+    return res.status(500).json({ mensagem: 'Erro ao atualizar disponibilidade' });
   }
 });
 
-// Excluir produto (requer autenticação de admin)
+// Excluir produto (apenas admin)
 router.delete('/:id', auth(['admin']), async (req, res) => {
   try {
     await produtosService.excluir(req.params.id);
-    res.json({ mensagem: 'Produto excluído com sucesso' });
+    return res.json({ mensagem: 'Produto excluído com sucesso' });
   } catch (error) {
-    console.error('Erro ao excluir produto:', error);
-    res.status(500).json({ mensagem: 'Erro ao excluir produto', error: error.message });
+    console.error('Erro ao excluir produto:', error.message);
+    return res.status(500).json({ mensagem: 'Erro ao excluir produto' });
   }
 });
 
